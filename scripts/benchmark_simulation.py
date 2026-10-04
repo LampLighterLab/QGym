@@ -251,27 +251,32 @@ def hardware(device):
     return info
 
 
-def source_hashes():
-    paths = subprocess.check_output(
-        ["rg", "--files", "gym", "learning", "scripts"], cwd=ROOT, text=True
-    ).splitlines()
-    paths += ["pyproject.toml", "uv.lock"]
-    paths += subprocess.check_output(
-        ["rg", "--files", "resources/robots/pendulum", "resources/robots/go2"],
-        cwd=ROOT,
-        text=True,
-    ).splitlines()
+def compute_source_fingerprints():
+    roots = (
+        "gym",
+        "learning",
+        "scripts",
+        "resources/robots/pendulum",
+        "resources/robots/go2",
+    )
+    suffixes = {".py", ".toml", ".lock", ".urdf", ".xml"}
+    paths = [ROOT / "pyproject.toml", ROOT / "uv.lock"]
+    paths.extend(
+        path
+        for root in roots
+        for path in (ROOT / root).rglob("*")
+        if path.suffix in suffixes and path.is_file()
+    )
     return {
-        p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest()
-        for p in sorted(paths)
-        if p.endswith((".py", ".toml", ".lock", ".urdf", ".xml"))
+        path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(paths)
     }
 
 
 def measure(args):
     torch.set_num_threads(args.threads)
     torch.set_num_interop_threads(1)
-    provenance, hashes = git_metadata(), source_hashes()
+    provenance, hashes = git_metadata(), compute_source_fingerprints()
     start = time.perf_counter()
     workload = build_workload(
         args.task,
