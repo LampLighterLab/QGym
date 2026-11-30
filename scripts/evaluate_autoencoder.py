@@ -29,6 +29,7 @@ from gym import GYM_ROOT_DIR
 # reuse the model builder, loader and split the models were trained with
 from train_autoencoder import (
     build_model,
+    ckpt_channel_names,
     forward_with_latent,
     load_split,
     windows_from_clips,
@@ -102,11 +103,13 @@ def load_run(path, data_dir):
         resolve(ckpt.get("val_motions", [])),
         a.get("train_fraction", 1.0),
         H,
+        a.get("state", "joints"),  # checkpoints from before --state: joints only
     )
     model = a.get("model", "ae")
     # checkpoints without kernel_size predate the flag: all trained with K = H
     kernel_size = a.get("kernel_size", H)
-    ae = build_model(model, len(ckpt["joint_names"]), a["latent_channels"], kernel_size)
+    num_channels = len(ckpt_channel_names(ckpt))
+    ae = build_model(model, num_channels, a["latent_channels"], kernel_size)
     ae.load_state_dict(ckpt["model"])
     ae.eval()
 
@@ -173,13 +176,14 @@ def plot_per_joint_error(run, jitter):
         bars["held-out RMSE"] = rmse_mrad(run["x_val"], run["x_hat_val"])
     bars[f"jitter (>{JITTER_CUTOFF_HZ:g} Hz)"] = 1e3 * jitter
 
-    joints = run["ckpt"]["joint_names"]
+    joints = ckpt_channel_names(run["ckpt"])
     fig, ax = plt.subplots(figsize=(10, 4.5))
     idx, width = np.arange(len(joints)), 0.8 / len(bars)
     for k, (label, values) in enumerate(bars.items()):
         ax.bar(idx + (k - (len(bars) - 1) / 2) * width, values, width, label=label)
     ax.set_xticks(idx, joints, rotation=45)
-    ax.set(ylabel="mrad", title=f"{run['name']}: per-joint error vs jitter")
+    ax.set(ylabel="milli-units (mrad for joints)",
+           title=f"{run['name']}: per-channel error vs jitter")
     ax.legend()
     save(fig, f"{run['name']}_per_joint_error.png")
 

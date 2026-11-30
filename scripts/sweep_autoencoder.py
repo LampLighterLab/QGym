@@ -41,14 +41,25 @@ from evaluate_autoencoder import (
     pca_mse,
 )
 from sweep_progress import RULE, SweepProgress
-from train_autoencoder import OUT_DIR, WANDB_CONFIG, load_kine2go_joints, make_run_name
+from train_autoencoder import OUT_DIR, WANDB_CONFIG, load_kine2go_state, make_run_name
 
 DEFAULT_DATA_DIR = os.path.expanduser(
     "~/Documents/fourier-stuff/kine2go-pipeline/motion_retargeting/results"
 )
 TRAIN_SCRIPT = os.path.join(GYM_ROOT_DIR, "scripts", "train_autoencoder.py")
 
+# model is a spec: "ae", "pae", or "fld:N" (horizon N; "fld:0" is the PAE
+# control: same pipeline as FLD, no dynamics loss)
 Job = namedtuple("Job", "model latent_channels clip seed")
+
+
+def parse_spec(spec):
+    """'ae' | 'pae' | 'fld[:N]' -> (model, horizon)."""
+    model, *rest = spec.split(":")
+    if model not in ("ae", "pae", "fld") or (rest and model != "fld") or len(rest) > 1:
+        raise ValueError(f"bad model spec {spec!r}: ae, pae or fld:N")
+    horizon = int(rest[0]) if rest else 60
+    return model, horizon
 
 
 def main():
@@ -113,25 +124,30 @@ def train_command(args, job):
     """(run name, train_autoencoder.py command) holding out job.clip."""
     val_path = clip_path(args.data_dir, job.clip)
     train_paths = [clip_path(args.data_dir, c) for c in args.clips if c != job.clip]
+    model, horizon = parse_spec(job.model)
     name = make_run_name(
         SimpleNamespace(
-            model=job.model,
+            model=model,
             val_motions=[val_path],
             train_fraction=1.0,
             latent_channels=job.latent_channels,
             kernel_size=args.kernel_size,
             seed=job.seed,
+            state=args.state,
+            horizon=horizon,
         )
     )
     command = [
         sys.executable,
         TRAIN_SCRIPT, *train_paths,
         "--val_motions", val_path,
-        "--model", job.model,
+        "--model", model,
+        *(["--horizon", str(horizon)] if model == "fld" else []),
         "--latent_channels", str(job.latent_channels),
         "--kernel_size", str(args.kernel_size),
         "--num_steps", str(args.num_steps),
         "--seed", str(job.seed),
+        "--state", args.state,
         *(["--disable_wandb"] if args.no_wandb else []),
         *args.train_args,
     ]
@@ -174,11 +190,11 @@ def summarize(results, args, log_dir):
     """Per (model, L): held-out MSE per clip (mean ± std over seeds), then baselines."""
     configs = [(m, L) for m in args.models for L in args.latent_channels]
     print(f"\n{RULE}\nheld-out MSE (z-scored), mean ± std over seeds {args.seeds}")
-    print(f"{'config':9s}" + "".join(f"{'walk' + c:>15s}" for c in args.clips)
+    print(f"{'config':16s}" + "".join(f"{'walk' + c:>15s}" for c in args.clips)
           + f"{'mean':>9s}")
     rows = []
     for model, L in configs:
-        line, means = f"{f'{model} L{L}':9s}", []
+        line, means = f"{f'{model} L{L}':16s}", []
         for clip in args.clips:
             scores = [s for j, s in results
                       if (j.model, j.latent_channels, j.clip) == (model, L, clip) and s]
@@ -217,13 +233,17 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Leave-one-clip-out AE sweep")
     parser.add_argument("--data_dir", default=DEFAULT_DATA_DIR)
     parser.add_argument(
-        "--models", nargs="+", choices=["ae", "pae"], default=["ae", "pae"]
+        "--models",
+        nargs="+",
+        default=["ae", "pae"],
+        help="ae, pae, or fld:N (e.g. fld:60; fld:0 = PAE control)",
     )
     parser.add_argument(
         "--clips", nargs="+", default=["00", "01", "02", "03", "04", "06"]
     )
     parser.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     parser.add_argument("--kernel_size", type=int, default=1)
+    parser.add_argument("--state", choices=["full", "joints"], default="full")
     parser.add_argument("--latent_channels", nargs="+", type=int, default=[4,6,8])
     parser.add_argument("--num_steps", type=int, default=5000)
     parser.add_argument("--dry_run", action="store_true", help="print commands only")
@@ -239,6 +259,11 @@ def parse_args():
         help="after `--`: passed to train_autoencoder.py",
     )
     args = parser.parse_args()
+    for spec in args.models:
+        try:
+            parse_spec(spec)
+        except ValueError as e:
+            parser.error(str(e))
     args.train_args = [a for a in args.train_args if a != "--"]
     args.data_dir = os.path.abspath(os.path.expanduser(args.data_dir))
     return args
@@ -258,7 +283,7 @@ def check_inputs(args):
         path = clip_path(args.data_dir, clip)
         if not os.path.exists(path):
             sys.exit(f"missing {path}")
-        frames = len(load_kine2go_joints(path))
+        frames = len(load_kine2go_state(path, "joints"))
         print(f"  walk{clip}  {frames:5d} frames  ({frames / 60:4.1f} s)")
 
 

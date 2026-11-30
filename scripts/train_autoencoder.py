@@ -3,12 +3,17 @@
     uv run --frozen --extra fld scripts/train_autoencoder.py CLIP.npy [CLIP.npy ...]
         [--val_motions HELD_OUT.npy ...] [--train_fraction 0.8] [--kernel_size 13]
         [--num_steps 5000] [--latent_channels 4] [--seed 0]
-        [--model ae|pae|fld] [--horizon 60] [--decay 1.0] [--batch_size 512]
+        [--state full|joints]
+        [--model ae|pae|fld] [--horizon 60] [--batch_size 512]
         [--lr 1e-3] [--weight_decay 0] [--lr_schedule cosine|constant]
         [--wandb_entity E] [--wandb_project P] [--disable_wandb]
 
 Input: kine2go-pipeline .npy files, (T, 61) at 60 Hz (Go2Env.dump_state in
-nomagiclab/kine2go-pipeline); only the 12 joint angles are used. Held-out data
+nomagiclab/kine2go-pipeline). --state full (default) uses the motion state
+s = (v, w, g, h, q, qd), d = 34: base linear/angular velocity and projected
+gravity in the body frame, base height, joint positions and velocities (frame
+0 dropped). --state joints uses the 12 joint angles only (the old input).
+Every dimension is z-scored; the loss is the z-scored MSE. Held-out data
 is either whole clips (--val_motions) or the end of every clip
 (--train_fraction). The normalizer sees training data only, and no window
 spans two clips.
@@ -19,7 +24,9 @@ with neither, W&B is off, with a warning. Keys:
     train/mse, val/mse, val/<clip>  z-scored MSE; val every VAL_EVERY steps
     net/grad_norm, net/param_norm   global L2 norms (gradient before the step)
     parameters/*, gradients/*       wandb.watch histograms
-    results/joint_rmse              per-joint eval-mode RMSE [mrad], table + bars
+    train/fld, val/fld              fld only: eq. 5, z-scored MSE summed over steps
+    results/channel_rmse            per-channel eval-mode RMSE [milli-units], + bars
+    rmse_<split>/<group> (summary)  per-group RMSE in physical units (m/s, rad, ...)
     results/latent_stats            per-latent-channel mean/std
     results/recon_window0, results/latent_window0   window 0, interactive
     results                         the PNG; the .pt is logged as a model artifact
@@ -59,7 +66,16 @@ JOINT_NAMES = [
 # thighs, 4 calves; FL, FR, RL, RR within each). Reorder to QGym's leg-major
 # order above. Verified against foot motion for thighs/calves.
 KINE2GO_JOINT_COLS = [6, 10, 14, 7, 11, 15, 8, 12, 16, 9, 13, 17]
+# Go2Env.dump_state columns (verified against finite differences on the walks):
+#   6:18 joint pos, 24:36 joint vel (same Genesis order), 48:51 base pos,
+#   51:55 base quat (wxyz), 55:58 base lin vel (world), 21:24 base ang vel (world).
+#   58:61 is get_ang() = R @ cols 21:24 (double-rotated by kine2go): don't use it.
+KINE2GO_JOINT_VEL_COLS = [c + 18 for c in KINE2GO_JOINT_COLS]
 PLOT_JOINTS = ["FL_thigh", "FL_calf", "RR_thigh", "RR_calf"]
+STATE_NAMES = (
+    [f"v_{a}" for a in "xyz"] + [f"w_{a}" for a in "xyz"] + [f"g_{a}" for a in "xyz"]
+    + ["h"] + JOINT_NAMES + [f"{j}_vel" for j in JOINT_NAMES]
+)
 
 DT_S = 1 / 60  # kine2go / AI4Animation capture rate
 WINDOW_LENGTH = 61  # odd; 61 samples at 60 Hz = 1.0 s, ~1.6 strides
@@ -70,15 +86,41 @@ NUM_HISTOGRAMS = 50  # wandb.watch logs weights/gradients this many times per ru
 
 
 # ------------------------------------------------------------------ data
+def quat_to_matrix(q):
+    """(T, 4) wxyz unit quaternions -> (T, 3, 3) body-to-world rotations R."""
+    w, x, y, z = q.unbind(-1)
+    return torch.stack([
+        1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+        2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+        2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y),
+    ], dim=-1).reshape(-1, 3, 3)
 
+def load_kine2go_state(path, state="full"):
+    """state="joints": (T, 12) joint angles, as before.
+    state="full": (T-1, 34) = (v, w, g, h, q, qd), base terms in the body frame;
+    frame 0 is dropped (its velocities are zero: backward differences)."""
+    s = np.load(path, allow_pickle=False)
+    if s.ndim != 2 or s.shape[1] != 61:
+        raise ValueError(f"expected a (T, 61) kine2go state array, got {s.shape}")
+    s = torch.tensor(s, dtype=torch.float32)
+    if state == "joints":
+        return s[:, KINE2GO_JOINT_COLS]
+    s = s[1:]
+    quat = s[:, 51:55] / s[:, 51:55].norm(dim=-1, keepdim=True)
+    R = quat_to_matrix(quat)
 
-def load_kine2go_joints(path):
-    """(T, 12) joint angles in rad, QGym leg-major order."""
-    state = np.load(path, allow_pickle=False)
-    if state.ndim != 2 or state.shape[1] != 61:
-        raise ValueError(f"expected a (T, 61) kine2go state array, got {state.shape}")
-    return torch.tensor(state[:, KINE2GO_JOINT_COLS], dtype=torch.float32)
+    def vector_to_body(vec):  # R^T vec, per frame
+        return torch.einsum("tji,tj->ti", R, vec)
 
+    down = torch.tensor([0.0, 0.0, -1.0]).expand(len(s), 3)
+    return torch.cat([
+        vector_to_body(s[:, 55:58]),         # v_b  [m/s]
+        vector_to_body(s[:, 21:24]),         # w_b  [rad/s]
+        vector_to_body(down),                # g_b  [-]
+        s[:, 50:51],                  # h    [m]
+        s[:, KINE2GO_JOINT_COLS],     # q    [rad]
+        s[:, KINE2GO_JOINT_VEL_COLS], # qd   [rad/s]
+    ], dim=1)
 
 def clip_name(path):
     """path/to/dog_walk03_joint_pos.npy -> dog_walk03_joint_pos"""
@@ -93,18 +135,44 @@ def split_trajectory(trajectory, train_fraction):
     return trajectory[:num_train], trajectory[num_train:]
 
 
-def load_split(motions, val_motions, train_fraction, window_length):
+def channel_names(state):
+    """Names of the input channels for --state ("full": 34, "joints": 12)."""
+    return STATE_NAMES if state == "full" else JOINT_NAMES
+
+
+def ckpt_channel_names(ckpt):
+    """A checkpoint's channel names; ones from before --state stored joint_names."""
+    return ckpt.get("channel_names", ckpt.get("joint_names"))
+
+
+# physical-unit groups of the full state, for reporting (training is z-scored)
+STATE_GROUPS = {
+    "v [m/s]": STATE_NAMES[0:3],
+    "w [rad/s]": STATE_NAMES[3:6],
+    "g [-]": STATE_NAMES[6:9],
+    "h [m]": STATE_NAMES[9:10],
+    "q [rad]": STATE_NAMES[10:22],
+    "qd [rad/s]": STATE_NAMES[22:34],
+}
+
+
+def load_split(motions, val_motions, train_fraction, window_length, state="joints"):
     """(list of training trajectories, {clip name: held-out trajectory}).
 
     With val_motions, whole clips are held out. Otherwise each clip is split in
     time by train_fraction; a tail shorter than one window is not validated.
+    state is passed to load_kine2go_state.
     """
+
+    def load(path):
+        return load_kine2go_state(path, state)
+
     if val_motions:
-        train = [load_kine2go_joints(p) for p in motions]
-        return train, {clip_name(p): load_kine2go_joints(p) for p in val_motions}
+        train = [load(p) for p in motions]
+        return train, {clip_name(p): load(p) for p in val_motions}
     train, val = [], {}
     for path in motions:
-        head, tail = split_trajectory(load_kine2go_joints(path), train_fraction)
+        head, tail = split_trajectory(load(path), train_fraction)
         train.append(head)
         if tail is not None and len(tail) >= window_length:
             val[clip_name(path)] = tail
@@ -184,7 +252,7 @@ def mse(ae, x):
     x_hat, _ = reconstruct(ae, x)
     return (x_hat - x).pow(2).mean().item()
 
-def fld_loss(model, seq, decay, chunk, std=None):
+def fld_loss(model, seq, chunk, std=None):
     """
     Eval mode L_FLD over all of seq, chunk sequences at a time (exact: eq. 5 is
     linear in the batch mean). With std (M,), in physical units (rad^2).
@@ -192,7 +260,7 @@ def fld_loss(model, seq, decay, chunk, std=None):
     model.eval()
     with torch.no_grad():
         total = sum(
-            model.forecast_loss(s, decay, std) * len(s) for s in seq.split(chunk)
+            model.forecast_loss(s, std=std) * len(s) for s in seq.split(chunk)
         )
     model.train()
     return (total / len(seq)).item()
@@ -203,13 +271,25 @@ def global_norm(tensors):
     return torch.sqrt(sum(t.pow(2).sum() for t in tensors)).item()
 
 
-def joint_rmse_mrad(x, x_hat, std):
-    """(12,) RMSE per joint over windows and time, in mrad.
+def channel_rmse_milli(x, x_hat, std):
+    """(M,) RMSE per channel over windows and time, in milli-units of each
+    channel (mrad, mm/s, mrad/s, mm, 1e-3 g).
 
-    x, x_hat are z-scored (B, 12, H); the mean cancels in the difference, so
+    x, x_hat are z-scored (B, M, H); the mean cancels in the difference, so
     the physical error is the z-scored error times std.
     """
     return 1e3 * ((x_hat - x) * std[:, None]).pow(2).mean(dim=(0, 2)).sqrt()
+
+
+def group_rmse(x, x_hat, std, names):
+    """{group: RMSE in the group's physical unit} over the channels of each
+    STATE_GROUPS group present in names (all of them for --state full)."""
+    err = ((x_hat - x) * std[:, None]).pow(2).mean(dim=(0, 2))  # (M,) unit^2
+    return {
+        group: err[[names.index(n) for n in members]].mean().sqrt().item()
+        for group, members in STATE_GROUPS.items()
+        if all(n in names for n in members)
+    }
 
 
 def train(
@@ -314,7 +394,7 @@ def print_progress(step, num_steps, metrics, elapsed_s):
             if key.startswith("val/") and key not in ("val/mse", "val/fld"):
                 s += entry(f"held-out {key.removeprefix('val/')}", value)
     if "train/fld" in metrics:
-        s += separator("FLD loss (eq. 5: joint MSE [rad^2] summed over steps)")
+        s += separator("FLD loss (eq. 5: z-scored MSE summed over steps)")
         s += entry("train (minibatch)", metrics["train/fld"])
         if "val/fld" in metrics:
             s += entry("held-out (pooled)", metrics["val/fld"])
@@ -376,14 +456,14 @@ def init_wandb(args, run_config, run_name):
     return run
 
 
-def plot_results(losses, x, x_hat, z, run_name):
+def plot_results(losses, x, x_hat, z, run_name, names):
     """Loss curve, window-0 reconstruction and latent; saved as the run's PNG."""
     fig, (ax_loss, ax_recon, ax_latent) = plt.subplots(3, 1, figsize=(8, 10))
     ax_loss.semilogy(losses)
     ax_loss.set(title="training loss (z-scored MSE)", xlabel="step")
     t_s = np.arange(x.shape[-1]) * DT_S
     for name in PLOT_JOINTS:
-        c = JOINT_NAMES.index(name)
+        c = names.index(name)
         (line,) = ax_recon.plot(t_s, x[0, c], label=name)
         ax_recon.plot(t_s, x_hat[0, c], "--", color=line.get_color())
     ax_recon.set_title("window 0: data (solid) vs reconstruction (dashed)")
@@ -395,21 +475,21 @@ def plot_results(losses, x, x_hat, z, run_name):
     return fig
 
 
-def joint_rmse_charts(rmse):
-    """{column: (12,) RMSE in mrad} -> printed table, W&B table, one bar chart each."""
+def channel_rmse_charts(rmse, names):
+    """{column: (M,) RMSE in milli-units} -> printed table, W&B table, bar charts."""
     rows = [
-        [joint, *(values[j].item() for values in rmse.values())]
-        for j, joint in enumerate(JOINT_NAMES)
+        [name, *(values[j].item() for values in rmse.values())]
+        for j, name in enumerate(names)
     ]
-    print("per-joint RMSE [mrad]: " + ", ".join(rmse))
+    print("per-channel RMSE [milli-units: mrad, mm/s, mrad/s, mm]: " + ", ".join(rmse))
     for row in rows:
-        print(f"  {row[0]:9s} " + "  ".join(f"{v:7.2f}" for v in row[1:]))
-    table = wandb.Table(columns=["joint", *rmse], data=rows)
+        print(f"  {row[0]:13s} " + "  ".join(f"{v:9.2f}" for v in row[1:]))
+    table = wandb.Table(columns=["channel", *rmse], data=rows)
     bars = {
-        f"results/{c}": wandb.plot.bar(table, "joint", c, title=f"{c} (eval mode)")
+        f"results/{c}": wandb.plot.bar(table, "channel", c, title=f"{c} (eval mode)")
         for c in rmse
     }
-    return {"results/joint_rmse": table, **bars}
+    return {"results/channel_rmse": table, **bars}
 
 
 def latent_stats_table(z, run):
@@ -421,13 +501,13 @@ def latent_stats_table(z, run):
     return wandb.Table(columns=["channel", "mean", "std"], data=rows)
 
 
-def window0_line_plots(x, x_hat, z, mean, std):
+def window0_line_plots(x, x_hat, z, mean, std, names):
     """Interactive versions of the PNG's reconstruction (rad) and latent panels."""
     t_s = (np.arange(x.shape[-1]) * DT_S).tolist()
     q, q_hat = denormalize(x, mean, std)[0], denormalize(x_hat, mean, std)[0]
     ys, keys = [], []
     for name in PLOT_JOINTS:
-        c = JOINT_NAMES.index(name)
+        c = names.index(name)
         ys += [q[c].tolist(), q_hat[c].tolist()]
         keys += [f"{name} data", f"{name} recon"]
     xname = "time in window [s]"
@@ -460,9 +540,6 @@ def parse_args():
         "--horizon", type=int, default=60, help="fld: N predicted windows (60 = 1 s)"
     )
     parser.add_argument(
-        "--decay", type=float, default=1.0, help="fld: alpha decay rate on loss"
-    )
-    parser.add_argument(
         "--batch_size", type=int, default=512, help="fld: sequences per step"
     )
     parser.add_argument(
@@ -476,6 +553,12 @@ def parse_args():
         type=float,
         default=1.0,
         help="without --val_motions: train on this leading fraction of each clip",
+    )
+    parser.add_argument(
+        "--state",
+        choices=["full", "joints"],
+        default="full",
+        help="full: (v, w, g, h, q, qd) body frame, d=34; joints: q only, d=12",
     )
     parser.add_argument("--kernel_size", type=int, default=61)
     parser.add_argument("--num_steps", type=int, default=5000)
@@ -518,7 +601,9 @@ def make_run_name(args):
         f"conv_{args.model}_L{args.latent_channels}_{split}"
         f"_K{args.kernel_size}_s{args.seed}"
     )
-    return name + (f"_N{args.horizon}" if args.model == "fld" else "")
+    if args.model == "fld":
+        name += f"_N{args.horizon}"
+    return name + ("_joints" if args.state == "joints" else "")
 
 
 def main():
@@ -528,8 +613,9 @@ def main():
     device = pick_device()
     run_name = make_run_name(args)
 
+    names = channel_names(args.state)
     train_trajs, val_trajs = load_split(
-        args.motions, args.val_motions, args.train_fraction, WINDOW_LENGTH
+        args.motions, args.val_motions, args.train_fraction, WINDOW_LENGTH, args.state
     )
     mean, std = fit_normalizer(torch.cat(train_trajs))  # training data only
     x = windows_from_clips(train_trajs, mean, std, WINDOW_LENGTH).to(device)
@@ -576,15 +662,17 @@ def main():
         print(f"W&B: watching weights/gradients every {watch_freq} steps")
 
     if args.model == "fld":
-        std_dev = std.to(device)  # FLD loss in physical units (rad^2), as in the paper
+        # z-scored loss (every state dimension weighted equally). forecast_loss's
+        # std= (physical units) is not used: with the full state it mixes m/s,
+        # rad/s, m and rad, and joint velocities would dominate (~96%).
 
         def train_loss():
             idx = torch.randint(len(seq), (args.batch_size,), device=device)
-            return ae.forecast_loss(seq[idx], args.decay, std_dev)
+            return ae.forecast_loss(seq[idx])
 
         if seq_val is not None:
             def val_fld():
-                return fld_loss(ae, seq_val, args.decay, args.batch_size, std_dev)
+                return fld_loss(ae, seq_val, args.batch_size)
 
     losses, val_history, last = train(
         ae,
@@ -604,7 +692,8 @@ def main():
     print(f"final train mse (eval mode) {final_mse:.3e}")
     x_hat, z = reconstruct(ae, x)
     x, x_hat, z = x.cpu(), x_hat.cpu(), z.cpu()
-    rmse = {"train_rmse_mrad": joint_rmse_mrad(x, x_hat, std)}
+    rmse = {"train_rmse_milli": channel_rmse_milli(x, x_hat, std)}
+    groups = {"train": group_rmse(x, x_hat, std, names)}
     if x_val:
         run.summary["final_val_mse"] = last["val/mse"]
         for name in x_val:
@@ -613,18 +702,23 @@ def main():
         print(f"final held-out mse (pooled): {last['val/mse']:.3e}")
         x_val_all = torch.cat(list(x_val.values()))
         x_val_hat, _ = reconstruct(ae, x_val_all)
-        rmse["held_out_rmse_mrad"] = joint_rmse_mrad(
-            x_val_all.cpu(), x_val_hat.cpu(), std
-        )
+        x_val_all, x_val_hat = x_val_all.cpu(), x_val_hat.cpu()
+        rmse["held_out_rmse_milli"] = channel_rmse_milli(x_val_all, x_val_hat, std)
+        groups["held_out"] = group_rmse(x_val_all, x_val_hat, std, names)
+    print("RMSE per state group, physical units (eval mode):")
+    for split, by_group in groups.items():
+        print(f"  {split:9s} " + "  ".join(f"{g} {v:.4f}" for g, v in by_group.items()))
+        for g, v in by_group.items():
+            run.summary[f"rmse_{split}/{g}"] = v
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    fig = plot_results(losses, x, x_hat, z, run_name)
+    fig = plot_results(losses, x, x_hat, z, run_name, names)
     wandb.log(
         {
             "results": wandb.Image(fig),
             "results/latent_stats": latent_stats_table(z, run),
-            **joint_rmse_charts(rmse),
-            **window0_line_plots(x, x_hat, z, mean, std),
+            **channel_rmse_charts(rmse, names),
+            **window0_line_plots(x, x_hat, z, mean, std, names),
         }
     )
 
@@ -639,7 +733,7 @@ def main():
             "val_motions": [os.path.basename(p) for p in args.val_motions],
             "dt_s": DT_S,
             "window_length": WINDOW_LENGTH,
-            "joint_names": JOINT_NAMES,
+            "channel_names": names,
             "train_losses": losses,
             "val_history": val_history,
         },
