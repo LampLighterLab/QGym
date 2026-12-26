@@ -49,8 +49,7 @@ class RLController:
         self.actor = setup_actor()
         self.cfg = DeployConfig()
 
-    # Returns torch.tensor(12): actor outputs in radians which is the
-    # target pos minus default_pos + reference traj (when applicable)
+    # Returns torch.tensor(12): joint offsets from the default posture [rad]
     def act(self, obs_vector):
         scale = torch.tensor(getattr(self.cfg.DeployScaling, "dof_pos_target", 1.0))
         return self.actor.act_inference(obs_vector) * scale

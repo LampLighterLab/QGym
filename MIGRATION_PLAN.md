@@ -18,7 +18,7 @@ plus episode-level PD-gain scaling on MuJoCo CPU, MuJoCo Warp, and VSim.
 velocity contract and CPU reset-state caches are corrected. The reduced 100 Hz
 pilot completed its four GPU training cells, but CPU nominal training diverged
 before iteration 500. A fixed-policy CPU probe isolated runaway previous-target
-feedback; Go2Trot now bounds full position commands to joint limits. Task reset
+feedback. Joint-target limits fixed that until the retune below removed them. Task reset
 observations are also refreshed immediately. Validate fresh CPU training and
 the remaining transfer failures before expanding the campaign.
 A deterministic MuJoCo 3.11 crash on a valid fallen Go2 pose was isolated to
@@ -44,9 +44,9 @@ Details and failed experiments are in `MIGRATION_HISTORY.md`.
 | Record | Outcome | Still open |
 | --- | --- | --- |
 | [CoM state migration](MIGRATION_HISTORY.md#com-state-migration-test-first-and-speed-recovery-2026-10-08) (2026-10-08 to 2026-10-11) | All backends publish link CoM position and velocity with model orientation axes. The maintainer accepted the 9.11% VSim sparse-reset overhead. | MuJoCo CPU/Warp task and step speed qualification; humanoid initialization/height settings, foot metrics, and older policies need review. |
-| [Main promotion](MIGRATION_HISTORY.md#main-promotion-preparation-2026-10-03) (2026-10-03) | The modern implementation was promoted to `LampLighterLab/QGym:main`. | Full-batch startup DR, deployment residual-action parity (explicit xfail), learning-quality calibration, and the DR/transfer campaign. |
+| [Main promotion](MIGRATION_HISTORY.md#main-promotion-preparation-2026-10-03) (2026-10-03) | The modern implementation was promoted to `LampLighterLab/QGym:main`. | Full-batch startup DR, learning-quality calibration, and the DR/transfer campaign. |
 | [Pendulum PPO2 and SAC](MIGRATION_HISTORY.md#pendulum-algorithm-validation-2026-10-07) (2026-10-07) | Both swing up and stabilize on MuJoCo CPU for seeds 7, 17, and 27. | PSD-SAC, and learning quality on Warp and VSim. |
-| [Go2Trot minibatch alignment](MIGRATION_HISTORY.md#go2trot-ppo-minibatch-alignment-2026-10-08) (2026-10-08) | RSL-RL-matched geometry learned more slowly with worse yaw tracking; the baseline is retained. | None. |
+| [Go2Trot minibatch alignment](MIGRATION_HISTORY.md#go2trot-ppo-minibatch-alignment-2026-10-08) (2026-10-08) | RSL-RL-matched geometry learned more slowly with worse yaw tracking. The task has since been retuned, see below. | None. |
 | [Rebase verification](MIGRATION_HISTORY.md#rebase-verification-2026-09-08) (2026-09-08) | Lost project files recovered and suites rerun. | The effect of the heavier reference-gait weights is not established. |
 
 ## Reward, observation, and contact corrections (2026-12-25)
@@ -140,6 +140,44 @@ its missing classifications are unknown gaits, not known failures to trot.
 
 These are the first full-length runs since the reward corrections above; whether
 those corrections caused it is not established.
+
+## Go2Trot retune (2026-12-26)
+
+Go2Trot now uses BigRedGym's retuned task (`575b0c1`, `17e18f0`, `e075f1e`): 50 Hz
+control and physics, commands up to 2 m/s, stronger trot rewards, and a gait
+reference that is rewarded instead of being added to the joint targets. Resolved
+configs match BigRedGym's except `add_noise`: it stays on, because BigRedGym
+ignored the setting and trained with noise. BigRedGym's action-rate cost applies
+to Go2Trot only; other robots keep theirs.
+
+Policies were compared on 10 commands at 3 gait frequencies, 240 robots per
+policy, 8 s each. Values are means; "before" is the three recorded policies above.
+
+| | Before, Warp | Retuned, Warp | BigRedGym code, Warp | Retuned, VSim | BigRedGym code, VSim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Training seeds | 3 | 3 | 1 | 1 | 1 |
+| Survival | 76% | 90% | 94% | 97% | 99% |
+| Speed error (m/s) | 0.25 | 0.37 | 0.36 | 0.26 | 0.29 |
+| Yaw rate error (rad/s) | 0.47 | 0.14 | 0.14 | 0.24 | 0.24 |
+| Load on swinging feet | 39% | 17% | 16% | 11% | 11% |
+| Target jitter (rad) | 0.80 | 0.05 | 0.04 | 0.06 | 0.06 |
+
+The same task trained in BigRedGym's own code gives matching results, so the port
+is faithful. Evidence is in `logs/go2trot_retuned/`.
+
+- Forward speed is the cost: at 2 m/s the Warp policies are off by 1.2 m/s, and
+  32% fall within 8 s. At 0.5 m/s they are off by 0.2 m/s.
+- No policy passes BigRedGym's acceptance gate in any case, mostly on jitter
+  (limit 0.02 rad) and contact duty.
+- Feet carry load when the trot schedule says so, but front feet drag: our
+  touchdown classifier calls 11-31% of moving robots trotting, against 2-12% before.
+- The removed joint-target limits once stopped a feedback runaway. It did not
+  return: over 512 robot-minutes per policy with pushes, targets stayed below
+  2.3 rad and torque limits were reached 0.05% of the time or less. Full CPU
+  training is untested.
+
+Deployment code follows the new action meaning and matches the simulated task's
+observations and targets in tests, but has not been run on a robot.
 
 ## Streamlining regression calibration
 

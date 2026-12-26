@@ -10,7 +10,7 @@ class DeployConfig:
     kp = 30.0  # Stiffness constant
     kd = 2.0  # Damping constant
 
-    phase_frequency = 2.0  # for go2trot env
+    phase_frequency = 2.0  # Go2Trot gait frequency [Hz]
 
     # Apply exponential moving average to actions
     exp_moving_avg = True
@@ -51,7 +51,14 @@ class DeployConfig:
         "phase_frequency": 1,
     }
 
-    default_dof_pos = torch.zeros(12)
+    # Posture the policy's actions are offsets from
+    default_dof_pos = torch.tensor(
+        4
+        * [
+            Go2TrotCfg.init_state.default_joint_angles[joint]
+            for joint in ("hip", "thigh", "calf")
+        ]
+    )
 
     lower_joint_limit = torch.tensor(
         [

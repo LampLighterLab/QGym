@@ -280,10 +280,7 @@ def actuated_position_reference(env):
 def actuated_position_target(env):
     """Return the actual absolute PD target in actuated-DOF order."""
     default = env.default_dof_pos.index_select(1, env.actuated_dof_indices)
-    target = default + env.dof_pos_target
-    if hasattr(env, "gait_reference"):
-        target = target + _select_actuated(env, env.gait_reference)
-    return target
+    return default + env.dof_pos_target
 
 
 def velocity_impulse_schedule(

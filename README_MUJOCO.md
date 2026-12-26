@@ -290,14 +290,12 @@ uv run --frozen python -m pytest tests/unit_tests/ -v
 
 ### Evaluate Go2Trot policy changes
 
-Go2Trot uses 32,768-sample PPO optimizer minibatches and 32 gradient steps per
+Go2Trot uses 32,768-sample PPO optimizer minibatches and 24 gradient steps per
 network. It independently collects 65,536 fresh samples per update, giving
 16 consecutive steps at its default 4,096 environments. Reducing the environment
 count increases those consecutive steps while approximately retaining the
 sample budget (collection rounds down to complete vectorized steps).
-These baseline settings are retained after a three-seed comparison found slower
-learning and worse yaw tracking with RSL-RL-matched settings; see the
-[minibatch-alignment evidence](MIGRATION_HISTORY.md#go2trot-ppo-minibatch-alignment-2026-10-08).
+Control and physics both run at 50 Hz.
 
 Use the controlled Go2Trot evaluator to compare policies or checkpoint
 progression.
@@ -314,12 +312,12 @@ uv run --frozen scripts/eval_go2_policy.py \
 The evaluator defaults to `--backend warp`, which requires the `gpu` extra
 described above. Use `--backend mujoco` or `--backend vsim` for the others.
 
-Go2Trot bounds each full desired joint position (default offset, gait reference,
-and policy residual) to the robot's joint limits before PD control. Observations
-and action-history rewards use the applied residual; PPO keeps the separate raw
-policy sample. Evaluation artifacts record raw outputs before the step and
-applied commands after this projection. Policies trained before this boundary
-was introduced need reevaluation or retraining under the current control path.
+Go2Trot actions are joint offsets from a fixed posture (hip 0, thigh 0.96, calf
+-1.36 rad). The sinusoidal gait reference is only a reward (`reference_traj`) and
+is never added to the joint targets, and only torques are limited, not targets.
+Policies trained before 2026-12-26 expect the reference to be added, so they
+cannot run on this code, even with `--original_cfg`. Play them from commit
+`d2a99b8`, or retrain.
 
 The default protocol evaluates 200 randomized initial states, balanced across
 ten fixed stand, walk, strafe, turn, and combined-command cases. It records

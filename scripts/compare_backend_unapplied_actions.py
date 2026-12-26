@@ -174,7 +174,7 @@ def _record_controller_transition(transitions, index, env):
     position = env.dof_pos.index_select(1, env.actuated_dof_indices)
     velocity = env.dof_vel.index_select(1, env.actuated_dof_indices)
     default = env.default_dof_pos.index_select(1, env.actuated_dof_indices)
-    target = env.gait_reference + env.dof_pos_target + default
+    target = env.dof_pos_target + default
     position_error = target - position
     velocity_error = env.dof_vel_target - velocity
     position_torque = env.p_gains * position_error

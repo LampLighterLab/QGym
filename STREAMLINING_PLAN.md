@@ -27,9 +27,6 @@ artifacts remain historical evidence, not automatically valid baselines.
   `collapse_fixed_joints` field. Check its consumer and intended support, then
   remove the stale configuration or implement the intended behavior in a
   separate change. Keep the registry test.
-- Keep the deployment observation parity xfail visible: deployment clips
-  residual actions against absolute position limits. Its resolution is a
-  separate behavior change, not a prerequisite for simulator timing.
 - Use fresh config instances and guaranteed backend cleanup in fixtures and
   benchmark workers. Several existing tests mutate shared registry instances.
 
@@ -239,8 +236,7 @@ Initial family-level assessment:
 
 Concrete review candidates, not a deletion list:
 
-- **Keep:** rotated-root tests in `test_root_velocity_frames.py`, the real
-  applied-command regression in `test_go2trot_command_bounds.py`, sparse-reset
+- **Keep:** rotated-root tests in `test_root_velocity_frames.py`, sparse-reset
   liveness, friction/mass physical effects in `test_domain_randomization.py`,
   and paired campaign aggregation. These catch demonstrated or plausible
   behavioral failures using independent evidence.
@@ -278,8 +274,7 @@ time instead of counting assertions.
 Exit: every case is classified, retained cases have a clear purpose, removed
 cases have a rationale, and portable/colocated/applicable optional suites run
 without accidental dependency skips or new xfails. Missing mandatory MuJoCo
-must fail, not disappear behind `importorskip`. Keep the existing deployment
-xfail as explicit debt until its behavior is corrected.
+must fail, not disappear behind `importorskip`.
 
 ## 4. Profile Warp and VSim, inspect flame graphs, then refactor
 

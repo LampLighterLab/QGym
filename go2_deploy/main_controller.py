@@ -85,8 +85,8 @@ class MainController:
         self.last_obs = torch.zeros(self.obs_vec_size)
         self.last_obs_lock = threading.Lock()
 
-        # torch.tensor((2, 12)): Last 2 actor outputs (in radians),
-        # already averaged using exp moving avg (if applicable)
+        # torch.tensor((2, 12)): Last 2 applied actions (in radians), after the
+        # exp moving avg (if applicable) and the joint limits
         self.last_action = torch.zeros((2, 12))
         self.last_action_lock = threading.Lock()
 
@@ -103,11 +103,6 @@ class MainController:
     def _init_go2trot_buffers(self):
         self.phase_frequency = self.cfg.phase_frequency
         self.phase = 0.0
-        self._gait_reference = torch.zeros(12)
-        self._gait_phase_offsets = torch.tensor([0, math.pi, math.pi, 0])
-        self._gait_dof_phase_offsets = self._gait_phase_offsets.repeat_interleave(3)
-        self._gait_joint_offsets = torch.tensor(4 * [0.0, 0.96, -1.36])
-        self._gait_joint_amplitudes = torch.tensor(4 * [0.0, -0.15, 0.30])
 
     # Unitree SDK pub/sub clients
     def _init_unitree_clients(self):
@@ -160,14 +155,8 @@ class MainController:
 
     # Main control loop ------------------------------------------
 
-    # Update self.phase, self._gait_reference
     def _process_go2trot_buffers(self, t):
         self.phase = 2 * math.pi * self.phase_frequency * t % (2 * math.pi)
-        joint_phase = self.phase + self._gait_dof_phase_offsets
-        self._gait_reference = (
-            self._gait_joint_offsets
-            + self._gait_joint_amplitudes * torch.sin(joint_phase)
-        )
 
     # Read last lowstate msg, publish LowCmd_
     def _control_loop(self):
@@ -201,6 +190,7 @@ class MainController:
                 self.last_action[0] = (alpha * self.last_action[0]) + (
                     1 - alpha
                 ) * self.last_action[1]
+            self.last_action[0] = deploy_utility.clip_action(self, self.last_action[0])
 
             lowcmd = self.action_to_lowcmd(self.last_action[0])
             smoothed_action = self.last_action[0].clone().detach()
@@ -211,10 +201,9 @@ class MainController:
         self.csv_logger.log_control(t, self.last_obs, action, smoothed_action, lowcmd)
         self.action_count += 1
 
-    # Return torch tensor: target joint position (minus default pos, gait traj)
+    # Return torch tensor: joint offsets from the default posture [rad]
     def _act(self, last_obs):
         if self._state == State.CUSTOM_CTRL:
-            # return torch.zeros(12) (replay gait trajectory only)
             return self.rl_controller.act(last_obs)
         elif self._state == State.INTERMEDIATE:
             return deploy_utility.target_pos_to_action(self, self.intermediate_pos)
@@ -334,13 +323,7 @@ class MainController:
         self._state = State.INTERMEDIATE
         print("Switching to intermediate")
 
-        self.intermediate_pos = (
-            torch.tensor(
-                deploy_utility._get_obs_dof_pos_obs(self, self.last_lowstate_msg)
-            )
-            .detach()
-            .clone()
-        )
+        self.intermediate_pos = deploy_utility.measured_dof_pos(self.last_lowstate_msg)
 
         self.motion_switcher_client.ReleaseMode()
         mode = self.motion_switcher_client.CheckMode()[1]["name"]

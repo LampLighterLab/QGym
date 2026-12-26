@@ -75,7 +75,7 @@ def test_go2_command_profile_includes_training_speed_extreme():
     np.testing.assert_allclose(env.commands[forward_3p0[0]].numpy(), [3.0, 0.0, 0.0])
 
 
-def test_commanded_target_includes_base_gait_and_policy_residual():
+def test_commanded_target_is_the_default_posture_plus_the_policy_offset():
     env = _fake_env(num_envs=1)
     env.default_dof_pos[:] = torch.tensor([0.2, -0.4])
     env.gait_reference = torch.tensor([[0.1, -0.2]])
@@ -83,7 +83,7 @@ def test_commanded_target_includes_base_gait_and_policy_residual():
 
     target = actuated_position_target(env)
 
-    torch.testing.assert_close(target, torch.tensor([[0.35, -0.53]]))
+    torch.testing.assert_close(target, torch.tensor([[0.25, -0.33]]))
 
 
 def test_accumulator_reports_physical_and_contact_metrics_per_environment():

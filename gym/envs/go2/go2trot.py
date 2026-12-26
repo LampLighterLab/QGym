@@ -12,10 +12,6 @@ class Go2Trot(LeggedRobot):
 
     def _init_buffers(self):
         super()._init_buffers()
-
-        self._actuated_dof_pos_limits = self.dof_pos_limits.index_select(
-            0, self.actuated_dof_indices
-        )
         self.phase = torch.zeros(
             self.num_envs, 1, dtype=torch.float, device=self.device
         )
@@ -38,11 +34,6 @@ class Go2Trot(LeggedRobot):
             )
         )
         self._gait_dof_phase_offsets = self._gait_phase_offsets.repeat_interleave(3)
-        self._gait_joint_offsets = torch.tensor(
-            self.cfg.control.gait_joint_offsets,
-            dtype=torch.float,
-            device=self.device,
-        )
         self._gait_joint_amplitudes = torch.tensor(
             self.cfg.control.gait_joint_amplitudes,
             dtype=torch.float,
@@ -56,11 +47,9 @@ class Go2Trot(LeggedRobot):
         self.phase_obs[:, 1:2] = torch.cos(self.phase)
 
     def _update_gait_reference(self):
+        """Offsets from the default posture, used only as a training reward."""
         joint_phase = self.phase + self._gait_dof_phase_offsets.unsqueeze(0)
-        self.gait_reference[:] = (
-            self._gait_joint_offsets
-            + self._gait_joint_amplitudes * torch.sin(joint_phase)
-        )
+        self.gait_reference[:] = self._gait_joint_amplitudes * torch.sin(joint_phase)
 
     def _leg_phases(self):
         return torch.remainder(
@@ -69,33 +58,6 @@ class Go2Trot(LeggedRobot):
 
     def _expected_stance(self):
         return torch.sin(self._leg_phases()) > 0
-
-    def _pre_decimation_step(self):
-        self._update_gait_reference()
-        reference = self.gait_reference + self.default_dof_pos.index_select(
-            1, self.actuated_dof_indices
-        )
-        # Bound the full PD position command. Keep the applied residual in the
-        # task buffer so observations and action-history rewards describe it;
-        # the runner retains its separate raw samples for PPO likelihoods.
-        self.dof_pos_target.clamp_(
-            min=self._actuated_dof_pos_limits[:, 0] - reference,
-            max=self._actuated_dof_pos_limits[:, 1] - reference,
-        )
-
-    def _compute_torques(self):
-        pos = self.dof_pos.index_select(1, self.actuated_dof_indices)
-        vel = self.dof_vel.index_select(1, self.actuated_dof_indices)
-        default_pos = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
-        torques = (
-            self.p_gains
-            * (self.gait_reference + self.dof_pos_target + default_pos - pos)
-            + self.d_gains * (self.dof_vel_target - vel)
-            + self.tau_ff
-        )
-        return torch.clip(
-            torques, -self.actuated_torque_limits, self.actuated_torque_limits
-        ).view(self.torques.shape)
 
     def _reset_system(self, reset_mask):
         super()._reset_system(reset_mask)
@@ -170,6 +132,7 @@ class Go2Trot(LeggedRobot):
     def _post_decimation_step(self):
         super()._post_decimation_step()
         self._update_phase_observation()
+        self._update_gait_reference()
 
     def _foot_contact_strength(self):
         """Map upward foot load smoothly from zero to nominal body-weight."""
@@ -200,6 +163,21 @@ class Go2Trot(LeggedRobot):
         """Penalize load carried by feet during their scheduled swing phase."""
         phase = torch.sin(self._leg_phases())
         return -torch.mean(torch.relu(-phase) * self._foot_contact_strength(), dim=1)
+
+    def _reward_reference_traj(self):
+        """Track the trot reference, with a linear pull when far from it."""
+        pos = self.dof_pos.index_select(1, self.actuated_dof_indices)
+        default_pos = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
+        scale = self.scales["dof_pos"].index_select(0, self.actuated_dof_indices)
+        error = (self.gait_reference + default_pos - pos) / scale
+        return (self._sqrdexp(error) - 0.2 * error.abs()).mean(dim=1)
+
+    def _reward_action_rate(self):
+        """Penalize target changes over one step and, per step, over two."""
+        current, previous, oldest = self.dof_pos_history.chunk(3, dim=1)
+        one_step = current - previous
+        two_step = (current - oldest) / 2
+        return -torch.mean(one_step.square() + two_step.square(), dim=1)
 
     def _reward_lin_vel_z(self):
         """Penalize z axis base linear velocity with squared exp"""

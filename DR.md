@@ -11,9 +11,9 @@ observed final-checkpoint failures at a forward-tracking cost; VSim DR improved
 native tracking but left fast-forward transfer failures. See the reduced pilot
 results in `MIGRATION_PLAN.md` and `logs/baselines_100hz_20260906/summary.json`.
 The CPU investigation subsequently reproduced runaway previous-target feedback
-with a fixed policy and no learning. Go2Trot now bounds full joint-position
-commands and keeps applied residuals in history; task reset observations also
-refresh immediately. The fresh CPU validation completed 500 finite updates and
+with a fixed policy and no learning. Go2Trot then bounded full joint-position
+commands (until its retune of 2026-12-26) and kept applied residuals in history;
+task reset observations also refresh immediately. The fresh CPU validation completed 500 finite updates and
 ten evaluations: final survival is 100% on CPU/Warp and 98.5% nominal/99%
 combined on VSim. Yaw tracking and VSim fast-forward accuracy still need work.
 Same-policy replay reproduces the old runaway on both CPU and CUDA, while the

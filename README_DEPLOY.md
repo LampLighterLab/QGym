@@ -86,6 +86,16 @@ Settings can be configured in `go2_deploy/deploy_config.py`. Options include:
 - kd (Damping constant)
 - Observation vector: a list of available observations can be found in `obs_sizes`
 - Command limits (ex. pushing the joystick all the way to the right commands x m/s)
+- Gait frequency (`phase_frequency`, in Hz)
+
+Policy actions and joint observations are relative to the Go2Trot posture (hip 0,
+thigh 0.96, calf -1.36 rad), as in training. The gait reference is only a training
+reward and is not added to the joint targets, so only deploy policies trained
+after that change (2026-12-26). Targets are kept within the joint limits, which
+simulation does not do.
+
+The defaults here (100 Hz, kp 30, kd 2, action smoothing) differ from training
+(50 Hz, kp 20, kd 0.5, no smoothing). This version has not been tested on a robot.
 
 ## Deployment
 

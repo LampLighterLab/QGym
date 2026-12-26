@@ -115,9 +115,9 @@ def test_reduced_baseline_plan_excludes_cpu_dr_and_has_no_pending_speed_cells():
         for case in evaluations
     )
     cfg = protocol["environment_config_template"]
-    assert cfg["control"]["ctrl_frequency"] == 100
-    assert cfg["control"]["desired_sim_frequency"] == 100
-    assert cfg["sim_dt"] == pytest.approx(0.01)
+    assert cfg["control"]["ctrl_frequency"] == 50
+    assert cfg["control"]["desired_sim_frequency"] == 50
+    assert cfg["sim_dt"] == pytest.approx(0.02)
     assert protocol["rollout_steps_per_env"] == 16
     domain = protocol["eval_domains"]["combined_in"]
     dr = cfg["domain_randomization"]
