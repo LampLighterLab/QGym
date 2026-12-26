@@ -1,6 +1,6 @@
 """MuJoCo Warp backend — fully vectorised GPU/CPU execution via mujoco_warp.
 
-Requires mujoco >= 3.6 and mujoco_warp >= 3.6.
+Requires mujoco >= 3.6, mujoco_warp >= 3.6, and a CUDA 12.4+ driver.
 
 Step pipeline (mirrors mj_step):
     qfrc_applied[:, offset:] = torques
@@ -12,12 +12,10 @@ Step pipeline (mirrors mj_step):
     mjw.com_vel(m, d)             # refresh post-integration body velocities
     _sync_assembled_states()      # refresh root_states / rigid_body_states
 
-Eagerly, each step launches a few hundred kernels from Python and waits on the
-GPU after every solver iteration. With cfg.mujoco.graph_capture, setup() records
-the mjw calls of step() and of the reset forward pass as CUDA graphs, and later
-calls replay them. A graph fixes array addresses and mjw.Option values: keep
-writing state and randomized parameters in place, and never reassign an array
-or change an option after setup(). Unsupported drivers fail in setup().
+setup() records the mjw calls once as CUDA graphs and step()/resets replay them.
+Launching the kernels from Python instead takes several times longer, because it
+waits on the GPU after every solver iteration. A graph fixes array addresses and
+mjw.Option values: after setup(), write arrays in place and leave options alone.
 
 Native state tensors are zero-copy torch views into Warp arrays (via
 wp.to_torch). Public DOF and body tensors are assembled in canonical robot
@@ -51,6 +49,8 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         super().__init__()
         self._m = None  # mjw.Model
         self._d = None  # mjw.Data
+        self._step_graph: wp.Graph = None
+        self._forward_graph: wp.Graph = None
 
         # Zero-copy torch views into Warp arrays (set in setup)
         self._qpos_t: torch.Tensor = None  # [N, nq]
@@ -74,10 +74,6 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         self._randomize_link_mass = False
         self._body_mass_native_t: torch.Tensor = None
         self._body_inertia_native_t: torch.Tensor = None
-
-        # Recorded physics; None while graph capture is off.
-        self._step_graph: wp.Graph = None
-        self._forward_graph: wp.Graph = None
 
     # ── State tensors ──────────────────────────────────────────────────────────
 
@@ -285,49 +281,39 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         # during _init_buffers, before the first step).
         self._sync_assembled_states()
 
-        if cfg.mujoco.graph_capture:
-            self._step_graph = self._capture(self._advance)
-            self._forward_graph = self._capture(self._forward)
+        self._step_graph = self._capture(
+            mjw.forward,
+            mjw.euler,
+            # cfrc_ext is only populated with constraint/contact forces by
+            # rne_postconstraint; forward+euler alone leave it at zero.
+            mjw.rne_postconstraint,
+            # Euler updates qpos/qvel after forward has assembled xpos/xquat
+            # and cvel. Refresh those derived fields without recomputing the
+            # collision, constraint, or acceleration stages.
+            mjw.kinematics,
+            mjw.com_pos,
+            mjw.com_vel,
+        )
+        self._forward_graph = self._capture(mjw.forward)
 
-    # ── Physics, launched eagerly or replayed ──────────────────────────────────
-
-    def _advance(self) -> None:
-        mjw.forward(self._m, self._d)
-        mjw.euler(self._m, self._d)
-        # cfrc_ext is only populated with constraint/contact forces by
-        # rne_postconstraint; forward+euler alone leave it at zero.
-        mjw.rne_postconstraint(self._m, self._d)
-        # Euler updates qpos/qvel after forward has assembled xpos/xquat
-        # and cvel. Refresh those derived fields without recomputing the
-        # collision, constraint, or acceleration stages.
-        mjw.kinematics(self._m, self._d)
-        mjw.com_pos(self._m, self._d)
-        mjw.com_vel(self._m, self._d)
-
-    def _forward(self) -> None:
-        mjw.forward(self._m, self._d)
-
-    def _capture(self, physics) -> wp.Graph:
-        """Record physics() without running it, so state is unchanged."""
+    def _capture(self, *operations) -> wp.Graph:
+        """Record operations on the model and data without running them."""
         with self._wp_ctx, wp.ScopedCapture() as capture:
-            physics()
+            for operation in operations:
+                operation(self._m, self._d)
         return capture.graph
 
-    def _run(self, physics, graph) -> None:
-        # Warp's stream synchronizes with torch's default stream, so a replay
-        # sees preceding tensor writes just as eager launches do.
-        with self._wp_ctx:
-            if graph is None:
-                physics()
-            else:
-                wp.capture_launch(graph)
+    def _replay(self, graph: wp.Graph) -> None:
+        # Warp's stream synchronizes with torch's default stream, so the graph
+        # sees every tensor write made before this call.
+        wp.capture_launch(graph)
 
     # ── Per-step ───────────────────────────────────────────────────────────────
 
     def step(self, torques: torch.Tensor) -> None:
         native_torques = torques.index_select(1, self._native_to_canonical_dof)
         self._qfrc_t[:, self._qvel_offset :].copy_(native_torques)
-        self._run(self._advance, self._step_graph)
+        self._replay(self._step_graph)
         self._sync_assembled_states()
 
     # ── Reset ──────────────────────────────────────────────────────────────────
@@ -389,7 +375,7 @@ class MuJocoWarpBackend(MuJocoBackendBase):
                 out=self._qvel_t[:, 3:6],
             )
 
-        self._run(self._forward, self._forward_graph)
+        self._replay(self._forward_graph)
         self._sync_assembled_states()
 
     def set_all_root_states(self) -> None:
@@ -405,5 +391,5 @@ class MuJocoWarpBackend(MuJocoBackendBase):
             rs[:, 7:10] - torch.cross(rs[:, 10:13], offset, dim=-1)
         )
         self._qvel_t[:, 3:6].copy_(quat_rotate_inverse(rs[:, 3:7], rs[:, 10:13]))
-        self._run(self._forward, self._forward_graph)
+        self._replay(self._forward_graph)
         self._sync_assembled_states()

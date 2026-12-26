@@ -261,10 +261,6 @@ def load_original_cfgs_from_run(task_name: str, run_dir: str | Path):
         env_cfg = env_cfg_class()
         train_cfg = train_cfg_class()
 
-    # Runs saved before this execution option existed launched kernels eagerly.
-    if hasattr(env_cfg, "mujoco") and not hasattr(env_cfg.mujoco, "graph_capture"):
-        env_cfg.mujoco.graph_capture = False
-
     return env_cfg, train_cfg
 
 

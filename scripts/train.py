@@ -75,12 +75,6 @@ def make_train_parser():
         action="store_true",
         help="Load environment and runner configs saved with the selected run.",
     )
-    parser.add_argument(
-        "--graph_capture",
-        action="store_true",
-        help="Replay MuJoCo Warp physics as recorded CUDA graphs (faster; "
-        "requires --backend mujoco on a CUDA device).",
-    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -98,10 +92,6 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         args = get_train_args()
     if (env_cfg is None) != (train_cfg is None):
         raise ValueError("env_cfg and train_cfg must be supplied together")
-    if args.graph_capture and not (
-        args.backend == "mujoco" and args.device.startswith("cuda")
-    ):
-        raise ValueError("--graph_capture requires --backend mujoco on a CUDA device")
 
     # Register tasks (imports the task classes)
     import gym.envs  # noqa: F401 — triggers task registration
@@ -119,8 +109,6 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     # Apply CLI overrides
     if args.num_envs is not None:
         env_cfg.env.num_envs = args.num_envs
-    if args.graph_capture:
-        env_cfg.mujoco.graph_capture = True
     if args.max_iterations is not None:
         train_cfg.runner.max_iterations = args.max_iterations
     if args.save_interval is not None:

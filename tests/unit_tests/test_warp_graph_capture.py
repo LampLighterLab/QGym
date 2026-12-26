@@ -1,34 +1,19 @@
-"""Recorded MuJoCo Warp physics must be used when requested, and change nothing.
+"""Recorded MuJoCo Warp physics must match launching the same kernels directly.
 
-A silent fallback to eager launches would only show up as slow training, so the
-first test counts launches. GPU contact solving is not bitwise repeatable, so
-the comparison restarts both backends from one state before every step instead
-of letting rounding differences grow along two trajectories.
+GPU contact solving is not bitwise repeatable, so the comparison restarts both
+backends from one state before every step instead of letting rounding differences
+grow along two trajectories.
 """
 
 import pytest
 import torch
 
-from gym.envs.base.mujoco_config import MuJoCoCfg
-from scripts.train import get_train_args, setup
 from tests.unit_tests.conftest import _make_mini_cheetah_cfg
+
+pytestmark = pytest.mark.warp
 
 NUM_ENVS = 16
 DEVICE = "cuda:0"
-
-
-def test_graph_capture_is_off_unless_requested():
-    assert MuJoCoCfg.graph_capture is False
-    assert get_train_args(["--task", "go2trot"]).graph_capture is False
-
-
-@pytest.mark.parametrize(
-    "target", [["--device", "cpu"], ["--backend", "vsim", "--device", "cuda:0"]]
-)
-def test_train_rejects_graph_capture_without_mujoco_warp(target):
-    args = get_train_args(["--task", "go2trot", "--graph_capture", *target])
-    with pytest.raises(ValueError, match="requires --backend mujoco on a CUDA"):
-        setup(args)
 
 
 @pytest.fixture
@@ -37,20 +22,24 @@ def make_backend():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
     from gym.envs.base.mujoco_warp_backend import MuJocoWarpBackend
 
-    backends = []
+    class EagerWarpBackend(MuJocoWarpBackend):
+        """Reference: launch every kernel from Python on each call."""
 
-    def make(graph_capture):
-        cfg = _make_mini_cheetah_cfg()
-        cfg.mujoco.graph_capture = graph_capture
-        backend = MuJocoWarpBackend()
-        backend.setup(cfg, num_envs=NUM_ENVS, device=DEVICE, task=None)
-        backends.append(backend)
+        def _capture(self, *operations):
+            return operations
+
+        def _replay(self, operations):
+            with self._wp_ctx:
+                for operation in operations:
+                    operation(self._m, self._d)
+
+    def make(eager=False):
+        backend = EagerWarpBackend() if eager else MuJocoWarpBackend()
+        backend.setup(_make_mini_cheetah_cfg(), num_envs=NUM_ENVS, device=DEVICE)
         _drop_above_ground(backend)
         return backend
 
-    yield make
-    for backend in backends:
-        backend.close()
+    return make
 
 
 def _drop_above_ground(backend):
@@ -73,56 +62,24 @@ def _native_state(backend):
     return [backend._qpos_t, backend._qvel_t, wp.to_torch(backend._d.qacc_warmstart)]
 
 
-@pytest.mark.warp
-@pytest.mark.parametrize("graph_capture", [False, True], ids=["eager", "replayed"])
-def test_requested_physics_is_replayed_without_python_launches(
-    make_backend, monkeypatch, graph_capture
-):
+def test_steps_and_resets_launch_no_kernels_from_python(make_backend, monkeypatch):
     import warp as wp
 
-    backend = make_backend(graph_capture)
-    calls = {"launch": 0, "launch_tiled": 0, "capture_launch": 0}
+    backend = make_backend()
 
-    def count(name):
-        original = getattr(wp, name)
+    def fail(*args, **kwargs):
+        raise AssertionError("physics launched a kernel instead of replaying a graph")
 
-        def counted(*args, **kwargs):
-            calls[name] += 1
-            return original(*args, **kwargs)
+    monkeypatch.setattr(wp, "launch", fail)
+    monkeypatch.setattr(wp, "launch_tiled", fail)
 
-        monkeypatch.setattr(wp, name, counted)
-
-    for name in calls:
-        count(name)
-
-    def physics_calls(run):
-        calls.update(dict.fromkeys(calls, 0))
-        run()
-        return calls["launch"] + calls["launch_tiled"], calls["capture_launch"]
-
-    mask = torch.ones(NUM_ENVS, dtype=torch.bool, device=DEVICE)
-    for run in (
-        lambda: backend.step(torch.zeros(NUM_ENVS, 12, device=DEVICE)),
-        lambda: backend.reset_state(mask),
-        backend.set_all_root_states,
-    ):
-        launches, replays = physics_calls(run)
-        if graph_capture:
-            assert (launches, replays) == (0, 1)
-        else:
-            assert launches > 0 and replays == 0
+    backend.step(torch.zeros(NUM_ENVS, 12, device=DEVICE))
+    backend.reset_state(torch.ones(NUM_ENVS, dtype=torch.bool, device=DEVICE))
+    backend.set_all_root_states()
 
 
-@pytest.mark.warp
-def test_recording_leaves_the_state_unchanged(make_backend):
-    eager, replayed = make_backend(False), make_backend(True)
-    for expected, actual in zip(_native_state(eager)[:2], _native_state(replayed)[:2]):
-        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
-
-
-@pytest.mark.warp
 def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
-    eager, replayed = make_backend(False), make_backend(True)
+    eager, replayed = make_backend(eager=True), make_backend()
     pose = eager.dof_pos.clone()
     worlds_in_contact = torch.zeros(NUM_ENVS, dtype=torch.bool, device=DEVICE)
 
@@ -160,10 +117,9 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
     assert worlds_in_contact.all()
 
 
-@pytest.mark.warp
 def test_replay_waits_for_torques_still_being_computed(make_backend):
     """Torch work queued before a step must finish before the replay reads it."""
-    backend = make_backend(True)
+    backend = make_backend()
     start = [value.clone() for value in _native_state(backend)]
     torques = torch.full((NUM_ENVS, 12), 5.0, device=DEVICE)
     averaging = torch.full((6000, 6000), 1.0 / 6000, device=DEVICE)

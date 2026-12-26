@@ -531,16 +531,13 @@ def test_mujoco_cpu_task_randomizes_link_mass_only_at_startup():
 
 
 @pytest.mark.warp
-@pytest.mark.parametrize("graph_capture", [False, True], ids=["eager", "replayed"])
-def test_mujoco_warp_applies_and_consumes_friction_per_world(graph_capture):
+def test_mujoco_warp_applies_and_consumes_friction_per_world():
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
     from gym.envs.base.mujoco_warp_backend import MuJocoWarpBackend
 
-    cfg = _friction_cfg()
-    cfg.mujoco.graph_capture = graph_capture
     backend = MuJocoWarpBackend()
-    backend.setup(cfg, num_envs=2, device="cuda:0", task=None)
+    backend.setup(_friction_cfg(), num_envs=2, device="cuda:0", task=None)
     try:
         _set_explicit_friction(backend)
         expected = backend.contact_friction[:, None].expand_as(
@@ -567,16 +564,13 @@ def test_mujoco_warp_task_randomizes_pd_gains_in_common_control_path():
 
 
 @pytest.mark.warp
-@pytest.mark.parametrize("graph_capture", [False, True], ids=["eager", "replayed"])
-def test_mujoco_warp_link_mass_and_inertia_change_acceleration(graph_capture):
+def test_mujoco_warp_link_mass_and_inertia_change_acceleration():
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
     from gym.envs.base.mujoco_warp_backend import MuJocoWarpBackend
 
-    cfg = _link_mass_cfg()
-    cfg.mujoco.graph_capture = graph_capture
     backend = MuJocoWarpBackend()
-    backend.setup(cfg, num_envs=2, device="cuda:0", task=None)
+    backend.setup(_link_mass_cfg(), num_envs=2, device="cuda:0", task=None)
     try:
         assert backend._m.body_mass.shape[0] == 2
         assert backend._m.body_inertia.shape[0] == 2

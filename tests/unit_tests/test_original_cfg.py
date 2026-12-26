@@ -134,21 +134,6 @@ def test_original_config_reports_a_missing_source_snapshot(tmp_path):
         load_original_cfgs_from_run("demo", tmp_path / "run_without_files")
 
 
-@pytest.mark.parametrize("saved, loaded", [("", False), ("graph_capture = True", True)])
-def test_runs_saved_before_graph_capture_load_with_it_off(tmp_path, saved, loaded):
-    run_dir = tmp_path / "run"
-    _write_saved_config_snapshot(run_dir)
-    config = run_dir / "files" / "gym" / "envs" / "demo" / "parent_config.py"
-    config.write_text(
-        config.read_text() + f"    class mujoco:\n        njmax = 7\n        {saved}\n"
-    )
-
-    env_cfg, _ = load_original_cfgs_from_run("demo", run_dir)
-
-    assert env_cfg.mujoco.njmax == 7
-    assert env_cfg.mujoco.graph_capture is loaded
-
-
 def test_train_and_play_accept_original_cfg_flag():
     train_args = get_train_args(["--task", "pendulum", "--original_cfg"])
     play_args = get_play_args(["--task", "pendulum", "--original_cfg"])
