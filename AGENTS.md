@@ -238,6 +238,19 @@ Additional evidence by change type:
 - Backend/state/reset/contact change: relevant contract, liveness, routing,
   physics, and CPU/Warp comparison tests. Run `uv run --frozen python -m pytest
   -q -m warp` on CUDA and licensed VSim tests if touched.
+- Backend or task change: before merging, run the full speed check on an idle GPU
+  and paste its output into the PR, explaining any intended slowdown. It covers
+  simulation, not PPO updates. `inconclusive` means other work disturbed the
+  timing; repeat it on a quiet machine.
+
+  ```bash
+  uv run --frozen python -m scripts.check_speed --full
+  uv run --frozen --extra vsim --env-file .env.vsim \
+      python -m scripts.check_speed --full --backend vsim
+  ```
+
+  `uv run --frozen pre-commit install` also adds a one-pair Warp check, about 20
+  seconds, to pushes that change `gym/`. It rejects slowdowns above 15%.
 - New robot/task: registry proof, reward/observation shape tests, asset limit
   and inertia checks as relevant, then a tiny CPU smoke train.
 - Reward/algorithm/normalization change: focused math/unit tests plus a

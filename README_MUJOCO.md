@@ -429,6 +429,10 @@ The actor–critic research campaigns, sweep tools, and paper drafts live on the
 and validated task defaults; historical calibration evidence remains in
 `MIGRATION_HISTORY.md`.
 
+To compare a branch's simulation speed with `main`, run
+`uv run --frozen python -m scripts.check_speed --full`; `AGENTS.md` says when it is
+required. It wraps the worker below.
+
 The [streamlining plan](STREAMLINING_PLAN.md) defines the calibration and
 acceptance protocol. The simulation worker fixes control and physics at 100 Hz,
 warms the selected path, restores state between batches, and saves timings and
