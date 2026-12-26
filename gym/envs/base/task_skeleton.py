@@ -4,17 +4,8 @@ import numpy as np
 from gym.utils.helpers import class_to_dict
 
 
-class TaskSkeleton:
-    def __init__(self, num_envs=1, device="cpu"):
-        self.num_envs = num_envs
-        self.device = device
-
-        self.to_be_reset = torch.ones(num_envs, device=device, dtype=torch.bool)
-        self.terminated = torch.ones(num_envs, device=device, dtype=torch.bool)
-        self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
-        self.timed_out = torch.zeros(num_envs, device=device, dtype=torch.bool)
-
-        return None
+class NamedQuantities:
+    """Attributes read and written by name, divided or multiplied by their scale."""
 
     def get_states(self, obs_list):
         return torch.cat([self.get_state(obs) for obs in obs_list], dim=-1)
@@ -41,6 +32,19 @@ class TaskSkeleton:
                 setattr(self, name, value)
         except AttributeError:
             print("Value for " + name + " does not match tensor shape")
+
+
+class TaskSkeleton(NamedQuantities):
+    def __init__(self, num_envs=1, device="cpu"):
+        self.num_envs = num_envs
+        self.device = device
+
+        self.to_be_reset = torch.ones(num_envs, device=device, dtype=torch.bool)
+        self.terminated = torch.ones(num_envs, device=device, dtype=torch.bool)
+        self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
+        self.timed_out = torch.zeros(num_envs, device=device, dtype=torch.bool)
+
+        return None
 
     def _reset_idx(self, reset_mask):
         """Reset selected robots"""

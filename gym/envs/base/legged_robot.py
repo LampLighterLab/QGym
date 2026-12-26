@@ -3,6 +3,7 @@ import torch
 
 from gym.envs.base.base_task import BaseTask
 from gym.envs.base.domain_randomization import DomainRandomizer
+from gym.envs.base.legged_controller import LeggedController
 from gym.utils import masked_update, random_sample
 from gym.utils.sampling import torch_rand_float
 from gym.utils.helpers import class_to_dict
@@ -14,7 +15,7 @@ from gym.utils.torch_quat import (
 )
 
 
-class LeggedRobot(BaseTask):
+class LeggedRobot(LeggedController, BaseTask):
     def __init__(self, cfg, device, headless, backend):
         self.cfg = cfg
         self.init_done = False
@@ -93,12 +94,6 @@ class LeggedRobot(BaseTask):
         self.episode_length_buf += 1
         self.common_step_counter += 1
 
-        self.projected_gravity[:] = quat_rotate_inverse(
-            self.base_quat, self.gravity_vec
-        )
-
-        self.dof_pos_obs = self.dof_pos - self.default_dof_pos
-
         self.dof_pos_history = self.dof_pos_history.roll(self.num_actuators)
         self.dof_pos_history[:, : self.num_actuators] = self.dof_pos_target
 
@@ -107,6 +102,10 @@ class LeggedRobot(BaseTask):
             == 0
         )
         self._resample_commands(command_mask)
+
+        self._advance_state()
+        self._update_observations()
+
         if self.cfg.push_robots.toggle:
             if self.common_step_counter % self.cfg.push_interval == 0:
                 self._push_robots()

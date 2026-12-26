@@ -170,6 +170,11 @@ quaternion conversion, or contact routing requires a focused regression test.
   `TaskSkeleton.get_state()` divides named quantities by their configured
   scale; action assignment multiplies them back. Every named scaled quantity
   needs a matching `cfg.scaling` entry.
+- Whatever a legged policy needs on the robot, such as clocks, oscillators, and
+  derived observations, belongs in the task's `LeggedController` subclass
+  (`Go2TrotController` is the example). The task inherits it, and `RobotStep`
+  runs the same code without a simulation. Rewards, resets, and randomization
+  stay in the task. A new remembered quantity needs an entry in `start_state()`.
 - Reward methods are named `_reward_<weight_name>`, return one value per
   environment, and are selected from nonzero runner-config weights. Supply an
   error whose ideal value is zero to `_sqrdexp`; reduce comparable per-joint
