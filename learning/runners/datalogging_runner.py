@@ -134,7 +134,6 @@ class DataLoggingRunner(BaseRunner):
     @torch.no_grad
     def burn_in_normalization(self, n_iterations=100):
         actor_obs = self.get_obs(self.actor_cfg["obs"])
-        critic_obs = self.get_obs(self.critic_cfg["obs"])
         for _ in range(n_iterations):
             actions = self.alg.act(actor_obs)
             self.set_actions(self.actor_cfg["actions"], actions)
@@ -143,7 +142,9 @@ class DataLoggingRunner(BaseRunner):
                 self.actor_cfg["obs"], self.actor_cfg["noise"]
             )
             critic_obs = self.get_obs(self.critic_cfg["obs"])
-            self.alg.critic.evaluate(critic_obs)
+            self.alg.update_normalization(
+                {"actor_obs": actor_obs, "critic_obs": critic_obs}
+            )
         self.env.reset()
 
     def update_rewards(self, rewards_dict, terminated):

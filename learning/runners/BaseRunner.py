@@ -56,7 +56,10 @@ class BaseRunner:
         raise NotImplementedError
 
     def get_noise(self, obs_list, noise_dict):
-        noise_vec = torch.zeros(self.get_obs_size(obs_list), device=self.device)
+        obs_size = self.get_obs_size(obs_list)
+        if not self.actor_cfg["add_noise"]:
+            return torch.zeros(self.env.num_envs, obs_size, device=self.device)
+        noise_vec = torch.zeros(obs_size, device=self.device)
         obs_index = 0
         for obs in obs_list:
             obs_size = self.get_obs_size([obs])

@@ -3,6 +3,8 @@ import torch.nn as nn
 
 
 class RunningMeanStd(nn.Module):
+    """Normalize inputs with running moments that change only through update()."""
+
     def __init__(self, num_items, epsilon=1e-05):
         super().__init__()
         self.num_items = num_items
@@ -26,35 +28,33 @@ class RunningMeanStd(nn.Module):
         tot_count = running_count + batch_count
         delta = batch_mean - running_mean
 
-        if running_count > 1e2 and abs(running_count - batch_count) < 10:
-            new_mean = (
-                (running_count * running_var) * (batch_count * batch_var)
-            ) / tot_count
-        else:
-            new_mean = running_mean + (delta * batch_count) / tot_count
+        new_mean = running_mean + (delta * batch_count) / tot_count
+        # Parallel population moments: each variance stores M2 / sample count.
         m_a = running_var * running_count
         m_b = batch_var * batch_count
         M2 = m_a + m_b + (delta**2 * running_count * batch_count) / tot_count
-        new_var = M2 / (tot_count - 1)
+        new_var = M2 / tot_count
         return new_mean, new_var, tot_count
 
-    def forward(self, input):
-        if self.training:
-            mean = input.mean(tuple(range(input.dim() - 1)))
-            var = input.var(tuple(range(input.dim() - 1)))
-            (
-                self.running_mean,
-                self.running_var,
-                self.count,
-            ) = self._update_mean_var_from_moments(
-                self.running_mean,
-                self.running_var,
-                self.count,
-                mean,
-                var,
-                input.size()[0],
-            )
+    @torch.no_grad
+    def update(self, input):
+        samples = input.reshape(-1, self.num_items)
+        mean = samples.mean(dim=0)
+        var = samples.var(dim=0, correction=0)
+        (
+            self.running_mean,
+            self.running_var,
+            self.count,
+        ) = self._update_mean_var_from_moments(
+            self.running_mean,
+            self.running_var,
+            self.count,
+            mean,
+            var,
+            samples.shape[0],
+        )
 
+    def forward(self, input):
         current_mean = self.running_mean
         current_var = self.running_var
 
@@ -62,3 +62,10 @@ class RunningMeanStd(nn.Module):
             current_var.float() + self.epsilon
         )
         return y
+
+
+def update_normalization(network, observations):
+    """Add fresh observations to a network's input statistics, if it keeps any."""
+    for module in network.modules():
+        if isinstance(module, RunningMeanStd):
+            module.update(observations)

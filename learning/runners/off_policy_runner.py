@@ -126,6 +126,7 @@ class OffPolicyRunner(BaseRunner):
                     fill_step % (self.alg_cfg["initial_fill"] // 10) == 0
                 ):
                     print(f"Filled {100 * fill_step / self.alg_cfg['initial_fill']}%")
+            self.alg.update_normalization(transition)
 
         logger.tic("runtime")
         for self.it in range(self.it + 1, tot_iter + 1):
@@ -186,6 +187,8 @@ class OffPolicyRunner(BaseRunner):
 
             logger.tic("learning")
             self.alg.update(storage.get_data())
+            # Replayed minibatches repeat old samples; count only fresh ones.
+            self.alg.update_normalization(storage.get_latest(self.num_steps_per_env))
             logger.toc("learning")
             logger.log_all_categories()
 

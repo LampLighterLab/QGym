@@ -139,21 +139,6 @@ class MyRunner(OnPolicyRunner):
                 self.save()
         self.save()
 
-    @torch.no_grad
-    def burn_in_normalization(self, n_iterations=100):
-        actor_obs = self.get_obs(self.actor_cfg["obs"])
-        critic_obs = self.get_obs(self.critic_cfg["obs"])
-        for _ in range(n_iterations):
-            actions = self.alg.act(actor_obs)
-            self.set_actions(self.actor_cfg["actions"], actions)
-            self.env.step()
-            actor_obs = self.get_noisy_obs(
-                self.actor_cfg["obs"], self.actor_cfg["noise"]
-            )
-            critic_obs = self.get_obs(self.critic_cfg["obs"])
-            self.alg.critic.evaluate(critic_obs)
-        self.env.reset()
-
     def set_up_logger(self, dt=None):
         if dt is None:
             dt = self.env.dt
