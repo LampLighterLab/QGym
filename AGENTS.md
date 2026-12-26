@@ -35,6 +35,8 @@ fixes should remain separately reviewable.
 - `learning/`: actors, critics, algorithms, runners, storage, normalization,
   and logging. `PPO2` plus `OnPolicyRunner` is the main on-policy path; other
   runners and critics include legacy and research code.
+- `go2_runtime/`: the C++ program that runs on the Go2's Jetson. It builds on its
+  own, has its own `CLAUDE.md`, and must not depend on the rest of the repository.
 - `scripts/`: training, playback, deterministic evaluation, fidelity probes,
   and campaign wrappers. `train.py` and `play.py` are the public entry points
   for every supported backend.
