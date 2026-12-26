@@ -86,6 +86,61 @@ are too short to rank final policies; a full-length comparison is still needed.
 The 100-step burn-in, collected without resets, now carries more weight: 9% of
 the samples after 60 updates instead of 2%.
 
+## MuJoCo Warp graph capture (2026-12-26)
+
+The Warp backend records its physics step and reset forward pass as CUDA graphs
+during setup and replays them. It previously launched about 200 kernels per step
+from Python and waited on the GPU after each solver iteration; the reset forward
+pass repeated this every control step. VSim issues its GPU work from native code:
+turning its own graphs off changed a Go2Trot control step only from 4.28 to
+4.35 ms, while recording took Warp from 17.9 to 3.1 ms.
+
+Restarted from one state before every step, replayed and eager stepping differ
+by about as much as two eager runs do. This held for all nine distinct MuJoCo
+tasks (pendulum, cartpole, both Go2 tasks, three Mini Cheetah tasks, and both
+humanoid tasks) under random actions, contact, resets, and configured
+randomization.
+
+Before eager stepping was removed, six full Go2Trot runs compared training
+(4,096 environments, 16-step rollouts, 550 updates, default task). Reward is the
+mean of the last 50 updates. Final policies were evaluated eagerly for 5 s on ten
+fixed commands, with 400 environments per policy and 40 per command.
+
+| | Eager, seeds 1/2/3 | Recorded, seeds 1/2/3 |
+| --- | --- | --- |
+| Total reward | 5.27 / 5.29 / 5.72 | 5.29 / 5.33 / 5.77 |
+| Survival | 96% / 100% / 99% | 99% / 94% / 97% |
+| Forward velocity RMSE (m/s) | 0.20 / 0.20 / 0.18 | 0.18 / 0.18 / 0.19 |
+| Yaw rate RMSE (rad/s) | 0.48 / 0.45 / 0.39 | 0.48 / 0.47 / 0.40 |
+
+Mean survival is 98.3% eager and 96.8% recorded. The largest gap is seed 2, at
+99.5% against 94.0%, which exceeds the range across seeds in either mode; 12 of
+its 24 recorded falls are at 3 m/s. Equal seeds do not pair these runs, because
+GPU contact solving is not repeatable, and three seeds cannot exclude a small
+effect. The equivalence evidence is the one-step comparison above.
+
+Timed alone, seed 1 took 240 s eagerly and 110 s recorded: 0.437 against 0.201 s
+per update, with collection falling from 0.338 to 0.103 s and optimization
+unchanged at 0.098 s. Seeds 2 and 3 ran four at a time and provide no timing
+evidence. One worker peaked at 1.8 GiB RAM and four at 7.1 GiB, without swap,
+inside the shared 40 GiB limit. Evidence is in
+`logs/warp_graph_capture_20261226/`.
+
+Open: full training on other tasks, and other drivers and GPUs, are untested.
+**Separately, none of these policies trots reliably.** `trot_support` earns
+0.02-0.07 of a possible 0.625 in both modes, and few of the 360 environments
+commanded to move are classified as trotting. The other 40 stand still and cannot
+be classified. Recorded seed 1 has far fewer classified gaits than the rest, so
+its missing classifications are unknown gaits, not known failures to trot.
+
+| | Eager, seeds 1/2/3 | Recorded, seeds 1/2/3 |
+| --- | --- | --- |
+| Gait classified, of 360 | 347 / 354 / 356 | 110 / 337 / 350 |
+| Trotting, of 360 | 30 / 52 / 46 | 8 / 41 / 43 |
+
+These are the first full-length runs since the reward corrections above; whether
+those corrections caused it is not established.
+
 ## Streamlining regression calibration
 
 The 100 Hz regression push is tracked in `STREAMLINING_PLAN.md`; the behavior

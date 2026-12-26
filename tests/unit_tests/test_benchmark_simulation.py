@@ -5,12 +5,45 @@ import copy
 import pytest
 import torch
 
+from scripts import benchmark_simulation
 from scripts.benchmark_simulation import (
     build_workload,
     compare_pairs,
     profiled_steps,
     state_evidence,
 )
+
+
+def test_source_fingerprints_track_contents_without_external_tools(
+    tmp_path, monkeypatch
+):
+    sources = {
+        "gym/task.py": b"task",
+        "learning/actor.py": b"actor",
+        "scripts/train.py": b"train",
+        "resources/robots/pendulum/urdf/pendulum.urdf": b"pendulum",
+        "resources/robots/go2/robot.xml": b"go2",
+        "pyproject.toml": b"project",
+        "uv.lock": b"dependencies",
+    }
+    for name, content in sources.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (tmp_path / "gym" / "notes.md").write_text("not source code")
+    monkeypatch.setattr(benchmark_simulation, "ROOT", tmp_path)
+    monkeypatch.setenv("PATH", "")
+
+    original = benchmark_simulation.compute_source_fingerprints()
+    assert list(original) == sorted(sources)
+    assert benchmark_simulation.compute_source_fingerprints() == original
+
+    (tmp_path / "gym" / "task.py").write_bytes(b"changed task")
+    changed = benchmark_simulation.compute_source_fingerprints()
+    assert changed["gym/task.py"] != original["gym/task.py"]
+    assert {
+        name: value for name, value in changed.items() if name != "gym/task.py"
+    } == {name: value for name, value in original.items() if name != "gym/task.py"}
 
 
 def result(seconds):

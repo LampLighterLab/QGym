@@ -1,23 +1,11 @@
-"""MuJoCo Warp backend — fully vectorised GPU/CPU execution via mujoco_warp.
+"""MuJoCo Warp backend. Requires a CUDA 12.4+ driver.
 
-Requires mujoco >= 3.6 and mujoco_warp >= 3.6.
+setup() records the physics as CUDA graphs that every step and reset replays. A
+graph fixes array addresses and mjw.Option values, so later writes must be in
+place. The same holds for public tensors, which tasks cache during init.
 
-Step pipeline (mirrors mj_step):
-    qfrc_applied[:, offset:] = torques
-    mjw.forward(m, d)             # position + velocity + actuation + acceleration
-    mjw.euler(m, d)               # semi-implicit Euler integration
-    mjw.rne_postconstraint(m, d)  # populate cfrc_ext (contact forces)
-    mjw.kinematics(m, d)          # refresh post-integration body poses
-    mjw.com_pos(m, d)
-    mjw.com_vel(m, d)             # refresh post-integration body velocities
-    _sync_assembled_states()      # refresh root_states / rigid_body_states
-
-Native state tensors are zero-copy torch views into Warp arrays (via
-wp.to_torch). Public DOF and body tensors are assembled in canonical robot
-order; resets scatter canonical writes back into the native arrays.
-All assembled tensors are re-synced in step() and reset methods, never lazily
-in their getters — the task layer caches these tensors once at init and expects
-in-place updates (SimBackend contract: all tensors live after step() returns).
+Physics runs on PyTorch's current stream, in order with the surrounding tensor
+operations. MuJoCo references cvel to the tree CoM, not to each link's own CoM.
 """
 
 import mujoco
@@ -38,26 +26,25 @@ from gym.utils.torch_quat import quat_apply, quat_rotate_inverse
 
 
 class MuJocoWarpBackend(MuJocoBackendBase):
-    """SimBackend backed by mujoco_warp for vectorised GPU physics."""
-
     def __init__(self) -> None:
         super().__init__()
-        self._m = None  # mjw.Model
-        self._d = None  # mjw.Data
+        self._m: mjw.Model = None
+        self._d: mjw.Data = None
+        self._step_graph: wp.Graph = None
+        self._forward_graph: wp.Graph = None
 
-        # Zero-copy torch views into Warp arrays (set in setup)
-        self._qpos_t: torch.Tensor = None  # [N, nq]
-        self._qvel_t: torch.Tensor = None  # [N, nv]
-        self._qfrc_t: torch.Tensor = None  # [N, nv]
-        self._cfrc_t: torch.Tensor = None  # [N, nbody, 6]
-        self._body_com_positions_world: torch.Tensor = None  # [N, nbody, 3]
-        self._xquat_t: torch.Tensor = None  # [N, nbody, 4]
-        self._cvel_t: torch.Tensor = None  # [N, nbody, 6]
-        self._subtree_com_t: torch.Tensor = None  # [N, nbody, 3]
-        self._body_rootid_t: torch.Tensor = None  # [num_bodies], canonical order
-        self._root_states_t: torch.Tensor = None  # [N, 13]
-        self._rigid_body_states_t: torch.Tensor = None  # [N, nbody, 13]
-        self._dof_state_t: torch.Tensor = None  # [N, num_dof, 2]
+        self._qpos_t: torch.Tensor = None
+        self._qvel_t: torch.Tensor = None
+        self._qfrc_t: torch.Tensor = None
+        self._cfrc_t: torch.Tensor = None
+        self._body_com_positions_world: torch.Tensor = None
+        self._xquat_t: torch.Tensor = None
+        self._cvel_t: torch.Tensor = None
+        self._subtree_com_t: torch.Tensor = None
+        self._body_rootid_t: torch.Tensor = None
+        self._root_states_t: torch.Tensor = None
+        self._rigid_body_states_t: torch.Tensor = None
+        self._dof_state_t: torch.Tensor = None
         self._dof_pos_view: torch.Tensor = None
         self._dof_vel_view: torch.Tensor = None
         self._contact_forces_t: torch.Tensor = None
@@ -67,8 +54,6 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         self._randomize_link_mass = False
         self._body_mass_native_t: torch.Tensor = None
         self._body_inertia_native_t: torch.Tensor = None
-
-    # ── State tensors ──────────────────────────────────────────────────────────
 
     @property
     def dof_pos(self) -> torch.Tensor:
@@ -80,14 +65,6 @@ class MuJocoWarpBackend(MuJocoBackendBase):
 
     @property
     def dof_state(self) -> torch.Tensor:
-        # Live view into a canonical assembled buffer refreshed every step/reset by
-        # _sync_assembled_states.  qpos/qvel live in separate Warp arrays so a
-        # true zero-copy interleaved view is impossible — but the task caches
-        # this reference once at init (fixed_robot._init_buffers), so returning
-        # a per-call torch.stack copy left self.dof_state frozen at the init
-        # zeros, and any reward/obs reading dof_state directly (e.g. pendulum's
-        # _reward_equilibrium) saw a fabricated near-zero error.  Resets still
-        # scatter writes from these public views into native qpos/qvel.
         return self._dof_state_t.view(self._num_envs * self._num_dof, 2)
 
     @property
@@ -99,13 +76,6 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         return self._rigid_body_states_t.view(self._num_envs * self._num_bodies, 13)
 
     def _sync_assembled_states(self) -> None:
-        """Refresh the assembled scratch tensors from the zero-copy views.
-
-        Must be called whenever the sim state changes (step, resets): the
-        task layer caches root_states / rigid_body_states once at init, so
-        a lazy getter-side refresh leaves training on frozen observations.
-
-        """
         qpos_native = self._qpos_t[:, self._qpos_offset :]
         qvel_native = self._qvel_t[:, self._qvel_offset :]
         self._dof_pos_view.copy_(
@@ -120,11 +90,10 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         )
         xquat = self._xquat_t.index_select(1, self._canonical_to_native_body)
         cvel = self._cvel_t.index_select(1, self._canonical_to_native_body)
-        root_com = self._subtree_com_t.index_select(1, self._body_rootid_t)
+        tree_com_world = self._subtree_com_t.index_select(1, self._body_rootid_t)
         angular_velocity = cvel[:, :, 0:3]
-        # Native spatial velocities are referenced to the tree CoM.
         linear_velocity = cvel[:, :, 3:6] - torch.cross(
-            body_com_positions_world - root_com, angular_velocity, dim=-1
+            body_com_positions_world - tree_com_world, angular_velocity, dim=-1
         )
         rbs[:, :, 0:3] = body_com_positions_world
         rbs[:, :, 3:7] = xquat[:, :, WXYZ_TO_XYZW]
@@ -179,11 +148,9 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         self._body_mass_native_t[ids[:, None], body_ids[None, :]] = masses
         self._body_inertia_native_t[ids[:, None], body_ids[None, :]] = inertias
 
-        with self._wp_ctx:
+        with wp.ScopedStream(wp.stream_from_torch(self._device)):
             mjw.set_const(self._m, self._d)
         self._sync_assembled_states()
-
-    # ── World building ─────────────────────────────────────────────────────────
 
     def setup(self, cfg, num_envs: int, device: str, task=None) -> None:
         self._device = device
@@ -199,105 +166,95 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         self._run_task_callbacks(mjm, task)
         self._initialize_link_properties(mjm, num_envs, device)
 
-        # Build Warp model and batched data inside the device scope
         with self._wp_ctx:
-            batch_sizes = {}
-            if self._randomize_contact_friction:
-                batch_sizes["geom_friction"] = num_envs
-                if mjm.npair:
-                    batch_sizes["pair_friction"] = num_envs
-            if self._randomize_link_mass:
-                for name in (
-                    "body_mass",
-                    "body_inertia",
-                    "body_subtreemass",
-                    "body_invweight0",
-                    "dof_invweight0",
-                ):
-                    batch_sizes[name] = num_envs
-            self._m = mjw.put_model(mjm, batch_sizes=batch_sizes or None)
+            self._m = mjw.put_model(mjm, batch_sizes=self._randomized_fields(mjm))
             mjd = mujoco.MjData(mjm)
-            # Publish valid poses/velocities before the task's initial reset.
-            # Do not solve contacts at the URDF's uninitialized zero pose: it
-            # may intersect the ground and exceed the task's constraint budget.
+            # Not mj_forward: the zero pose may intersect the ground and exceed njmax.
             mujoco.mj_kinematics(mjm, mjd)
             mujoco.mj_comPos(mjm, mjd)
             mujoco.mj_comVel(mjm, mjd)
-            # mujoco-warp ignores the legacy mjModel.njmax field; forward it
-            # (cfg.mujoco.njmax → spec → mjm → put_data).  -1
-            # means unset → let warp use its own heuristic.
             njmax = mjm.njmax if mjm.njmax > 0 else None
             self._d = mjw.put_data(mjm, mjd, nworld=num_envs, njmax=njmax)
+            self._bind_native_tensors(mjm)
 
-            # Zero-copy torch views
-            self._qpos_t = wp.to_torch(self._d.qpos)
-            self._qvel_t = wp.to_torch(self._d.qvel)
-            self._qfrc_t = wp.to_torch(self._d.qfrc_applied)
-            self._cfrc_t = wp.to_torch(self._d.cfrc_ext)
-            # xipos is the world position of each body's inertial frame (CoM).
-            self._body_com_positions_world = wp.to_torch(self._d.xipos)
-            self._xquat_t = wp.to_torch(self._d.xquat)
-            self._cvel_t = wp.to_torch(self._d.cvel)
-            self._subtree_com_t = wp.to_torch(self._d.subtree_com)
-            self._body_rootid_t = (
-                wp.to_torch(self._m.body_rootid)
-                .index_select(0, self._canonical_to_native_body)
-                .long()
-            )
-            if self._randomize_contact_friction:
-                self._geom_friction_t = wp.to_torch(self._m.geom_friction)
-                if mjm.npair:
-                    self._pair_friction_t = wp.to_torch(self._m.pair_friction)
-            if self._randomize_link_mass:
-                self._body_mass_native_t = wp.to_torch(self._m.body_mass)
-                self._body_inertia_native_t = wp.to_torch(self._m.body_inertia)
+        self._allocate_public_tensors()
+        self._sync_assembled_states()
+        self._record_physics()
 
-        # Scratch tensors for assembled state
+    def _randomized_fields(self, mjm) -> dict[str, int] | None:
+        fields = []
+        if self._randomize_contact_friction:
+            fields.append("geom_friction")
+            if mjm.npair:
+                fields.append("pair_friction")
+        if self._randomize_link_mass:
+            fields += [
+                "body_mass",
+                "body_inertia",
+                "body_subtreemass",
+                "body_invweight0",
+                "dof_invweight0",
+            ]
+        return dict.fromkeys(fields, self._num_envs) or None
+
+    def _bind_native_tensors(self, mjm) -> None:
+        self._qpos_t = wp.to_torch(self._d.qpos)
+        self._qvel_t = wp.to_torch(self._d.qvel)
+        self._qfrc_t = wp.to_torch(self._d.qfrc_applied)
+        self._cfrc_t = wp.to_torch(self._d.cfrc_ext)
+        self._body_com_positions_world = wp.to_torch(self._d.xipos)
+        self._xquat_t = wp.to_torch(self._d.xquat)
+        self._cvel_t = wp.to_torch(self._d.cvel)
+        self._subtree_com_t = wp.to_torch(self._d.subtree_com)
+        self._body_rootid_t = (
+            wp.to_torch(self._m.body_rootid)
+            .index_select(0, self._canonical_to_native_body)
+            .long()
+        )
+        if self._randomize_contact_friction:
+            self._geom_friction_t = wp.to_torch(self._m.geom_friction)
+            if mjm.npair:
+                self._pair_friction_t = wp.to_torch(self._m.pair_friction)
+        if self._randomize_link_mass:
+            self._body_mass_native_t = wp.to_torch(self._m.body_mass)
+            self._body_inertia_native_t = wp.to_torch(self._m.body_inertia)
+
+    def _allocate_public_tensors(self) -> None:
+        num_envs, num_bodies, device = self._num_envs, self._num_bodies, self._device
         self._root_states_t = torch.zeros(num_envs, 13, device=device)
         self._root_states_t[:, 6] = 1.0
-        nb = self._num_bodies
-        self._rigid_body_states_t = torch.zeros(num_envs, nb, 13, device=device)
+        self._rigid_body_states_t = torch.zeros(num_envs, num_bodies, 13, device=device)
         self._rigid_body_states_t[:, :, 6] = 1.0
-        # Assembled [N, num_dof, 2] dof_state buffer — qpos/qvel are separate
-        # Warp arrays, so this is the only way dof_state can stay a live view.
         self._dof_state_t = torch.zeros(num_envs, self._num_dof, 2, device=device)
         self._dof_pos_view = self._dof_state_t[..., 0]
         self._dof_vel_view = self._dof_state_t[..., 1]
-        self._contact_forces_t = torch.zeros(
-            num_envs, self._num_bodies, 3, device=device
-        )
+        self._contact_forces_t = torch.zeros(num_envs, num_bodies, 3, device=device)
         self._contact_friction_t = torch.full(
             (num_envs,), self._nominal_contact_friction, device=device
         )
 
-        # Tensors must be valid immediately after setup() (tasks cache them
-        # during _init_buffers, before the first step).
-        self._sync_assembled_states()
+    def _record_physics(self) -> None:
+        update_contact_forces = mjw.rne_postconstraint
+        update_integrated_poses = (mjw.kinematics, mjw.com_pos, mjw.com_vel)
+        self._step_graph = self._record(
+            mjw.forward, mjw.euler, update_contact_forces, *update_integrated_poses
+        )
+        self._forward_graph = self._record(mjw.forward)
 
-    # ── Per-step ───────────────────────────────────────────────────────────────
+    def _record(self, *operations) -> wp.Graph:
+        with self._wp_ctx, wp.ScopedCapture() as capture:
+            for operation in operations:
+                operation(self._m, self._d)
+        return capture.graph
+
+    def _replay(self, graph: wp.Graph) -> None:
+        wp.capture_launch(graph, stream=wp.stream_from_torch(self._device))
 
     def step(self, torques: torch.Tensor) -> None:
-        with self._wp_ctx:
-            off = self._qvel_offset
-            native_torques = torques.index_select(1, self._native_to_canonical_dof)
-            if off > 0:
-                self._qfrc_t[:, off:].copy_(native_torques)
-            else:
-                self._qfrc_t.copy_(native_torques)
-            mjw.forward(self._m, self._d)
-            mjw.euler(self._m, self._d)
-            # cfrc_ext is only populated with constraint/contact forces by
-            # rne_postconstraint; forward+euler alone leave it at zero.
-            mjw.rne_postconstraint(self._m, self._d)
-            # Euler updates qpos/qvel after forward has assembled xpos/xquat
-            # and cvel. Refresh those derived fields without recomputing the
-            # collision, constraint, or acceleration stages.
-            mjw.kinematics(self._m, self._d)
-            mjw.com_pos(self._m, self._d)
-            mjw.com_vel(self._m, self._d)
+        native_torques = torques.index_select(1, self._native_to_canonical_dof)
+        self._qfrc_t[:, self._qvel_offset :].copy_(native_torques)
+        self._replay(self._step_graph)
         self._sync_assembled_states()
-
-    # ── Reset ──────────────────────────────────────────────────────────────────
 
     def reset_state(self, reset_mask: torch.Tensor) -> None:
         mask = reset_mask.unsqueeze(1)
@@ -350,14 +307,12 @@ class MuJocoWarpBackend(MuJocoBackendBase):
             )
             torch.where(
                 mask,
-                # The requested orientation may change in this same reset.
                 quat_rotate_inverse(rs[:, 3:7], rs[:, 10:13]),
                 self._qvel_t[:, 3:6],
                 out=self._qvel_t[:, 3:6],
             )
 
-        with self._wp_ctx:
-            mjw.forward(self._m, self._d)
+        self._replay(self._forward_graph)
         self._sync_assembled_states()
 
     def set_all_root_states(self) -> None:
@@ -373,6 +328,5 @@ class MuJocoWarpBackend(MuJocoBackendBase):
             rs[:, 7:10] - torch.cross(rs[:, 10:13], offset, dim=-1)
         )
         self._qvel_t[:, 3:6].copy_(quat_rotate_inverse(rs[:, 3:7], rs[:, 10:13]))
-        with self._wp_ctx:
-            mjw.forward(self._m, self._d)
+        self._replay(self._forward_graph)
         self._sync_assembled_states()
