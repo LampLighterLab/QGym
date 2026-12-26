@@ -9,7 +9,7 @@ Read before changing anything:
 
 - `README.md`: what exists, how to build and run it, what comes next
 - `docs/go2.md`: how the robot works, what is confirmed and what is only reported
-- `docs/policy.md`: exact inputs and outputs of our trained walking policies
+- `docs/policy.md`: the policy file that QGym exports
 - `docs/development.md`: design decisions, simulator setup, sources
 
 ## Rules

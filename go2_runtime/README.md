@@ -15,7 +15,7 @@ run on a Go2 or been built on its Jetson yet, and it cannot run policies.
 | Document | Content |
 |---|---|
 | [docs/go2.md](docs/go2.md) | how the robot works and the first robot session |
-| [docs/policy.md](docs/policy.md) | what is needed to run our trained policies |
+| [docs/policy.md](docs/policy.md) | the policy file that QGym exports, and how to run it |
 | [docs/development.md](docs/development.md) | design decisions, simulator, sources |
 
 ## Build
@@ -69,7 +69,7 @@ It also damps when the robot tips past 60 degrees, when sensor data stops for
 1. List and silence the services on the robot, from a PC. This tests the likely fix
    for the random talking and is low risk.
 2. Build on the Jetson and do the rest of the first robot session.
-3. Run go2trot policies, first in the simulator.
-4. Record sensor data and commands to a file.
+3. Load and run exported policies, first in the simulator.
+4. Record all sensor data, commands and policy inputs and outputs to files.
 5. Start at boot, and start and stop from the remote.
 6. Decide which other services to switch off, such as updates and the app link.
