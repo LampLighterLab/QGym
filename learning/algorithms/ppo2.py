@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 
+from learning.modules.utils import update_normalization
 from learning.utils import (
     create_uniform_generator,
     compute_generalized_advantages,
@@ -70,6 +71,12 @@ class PPO2:
         self.update_critic(data)
         data["advantages"] = normalize(data["advantages"])
         self.update_actor(data)
+        # Last, so the rollout and every minibatch used the same statistics.
+        self.update_normalization(data)
+
+    def update_normalization(self, data):
+        update_normalization(self.actor, data["actor_obs"])
+        update_normalization(self.critic, data["critic_obs"])
 
     def update_critic(self, data):
         self.mean_value_loss = 0

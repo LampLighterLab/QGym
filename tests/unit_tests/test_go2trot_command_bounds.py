@@ -107,7 +107,7 @@ def test_huge_samples_leave_applied_history_and_rewards_finite(task):
             task.get_state("dof_pos_target"),
             applied / task.scales["dof_pos_target"],
         )
-        expected_rate = -(applied - previous[:, 12:24]).square().mean(dim=1)
+        expected_rate = -(applied - previous[:, :12]).square().mean(dim=1)
         expected_rate2 = (
             -(applied - 2 * previous[:, :12] + previous[:, 12:24]).square().mean(dim=1)
         )

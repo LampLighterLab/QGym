@@ -98,6 +98,7 @@ class FixedRobotCfgPPO(BaseConfig):
         enable_local_saving = True
 
     class actor:
+        add_noise = True
         init_noise_std = 1.0
         hidden_dims = [512, 256, 128]
         # * can be elu, relu, selu, crelu, lrelu, tanh, sigmoid

@@ -9,9 +9,8 @@ Native conventions (covered by backend frame, reset and contact tests):
   of mass. Public positions use the same point, with model/link orientation
   axes. Root setters require a MODEL pose but a COM velocity.
 - Contact forces come from per-link `flags="contact"` force sensors injected
-    by vsim_asset; sensor buffers are [force(3), torque(3)] in sensor/link
-    axes despite requesting the environment frame, so refresh rotates them to
-    world axes (+z sums to m·g on a resting body).
+  by vsim_asset. Request LOCAL buffers [force(3), torque(3)] explicitly, then
+  rotate from link axes to task world axes (+z sums to m·g at rest).
 - Motors are injected gear=1.0 per movable joint → set_motor_forces takes
   raw Nm. Torques arrive in canonical DOF order; `MotorDef.dof_index` maps
   them to native motor order.
@@ -614,7 +613,7 @@ class VSimBackend(SimBackend):
                 grp.create_force_sensor_command(
                     v.wrap_gpu_buffer(self._sensor_big[i]),
                     art.get_force_sensor_handle(i),
-                    frame_type=v.FrameType.ENVIRONMENT,
+                    frame_type=v.FrameType.LOCAL,
                 )
             )
         self._fs_arr = gym.create_gpu_array(cmds)
@@ -733,10 +732,9 @@ class VSimBackend(SimBackend):
         rbs[..., 7:10] = link_vel[..., VEL_LIN]
         rbs[..., 10:13] = link_vel[..., VEL_ANG]
         self._root_states_t.copy_(rbs[:, self._root_body_index])
-        # Sensor buffers are [force, torque] in the attached sensor/link frame,
-        # even when the command requests ENVIRONMENT (verified against static
-        # weight). Rotate the canonical link-local forces into world axes to
-        # satisfy the SimBackend contact tensor contract.
+        # LOCAL sensor buffers are [force, torque] in the attached link frame.
+        # Rotate into task world axes; ENVIRONMENT must not receive this same
+        # link rotation. The standing Go2 test checks all four yaw quadrants.
         sensor_forces = self._sensor_big.index_select(0, self._canonical_body_to_sensor)
         force_local = sensor_forces[:, :, 0:3].permute(1, 0, 2)
         q_xyz = link_quat[..., 0:3]

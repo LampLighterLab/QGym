@@ -7,7 +7,7 @@ from .matfncs import (
     quadratify_xAx,
 )
 from .neural_net import create_MLP, export_network
-from .normalize import RunningMeanStd
+from .normalize import RunningMeanStd, update_normalization
 
 __all__ = [
     "RunningMeanStd",
@@ -19,4 +19,5 @@ __all__ = [
     "forward_affine",
     "least_squares_fit",
     "quadratify_xAx",
+    "update_normalization",
 ]

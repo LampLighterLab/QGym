@@ -290,7 +290,7 @@ count increases those consecutive steps while approximately retaining the
 sample budget (collection rounds down to complete vectorized steps).
 These baseline settings are retained after a three-seed comparison found slower
 learning and worse yaw tracking with RSL-RL-matched settings; see the
-[minibatch-alignment evidence](MIGRATION_PLAN.md#go2trot-ppo-minibatch-alignment-2026-10-08).
+[minibatch-alignment evidence](MIGRATION_HISTORY.md#go2trot-ppo-minibatch-alignment-2026-10-08).
 
 Use the controlled Go2Trot evaluator to compare policies or checkpoint
 progression.
@@ -396,7 +396,7 @@ The original calibration's seeds 7, 17, and 27 passed the fixed 323-start
 swing-up/stabilization suite after
 200 updates, holding angle below 0.14 rad and speed below 0.5 rad/s for the final
 two seconds of each 15-second deterministic evaluation. See
-[the algorithm inventory and tuning evidence](MIGRATION_PLAN.md#pendulum-algorithm-validation-2026-10-07)
+[the algorithm inventory and tuning evidence](MIGRATION_HISTORY.md#pendulum-algorithm-validation-2026-10-07)
 for the distributions, failed comparisons, and scope of this result. The
 100 Hz calibration worker below uses its own frequency and discount profile;
 its results should not be treated as a run of these task defaults.
@@ -417,14 +417,14 @@ all pass the same 323-start swing-up/stabilization suite at that checkpoint.
 Keep the default environment count when reproducing this update/sample ratio.
 Source references,
 physical evaluation, and earlier unsuccessful settings are recorded in
-[the SAC validation notes](MIGRATION_PLAN.md#sac-with-the-same-physical-task-and-rewards).
+[the SAC validation notes](MIGRATION_HISTORY.md#sac-with-the-same-physical-task-and-rewards).
 SAC resume restores models, target critics, temperature, and optimizer state;
 the replay buffer is rebuilt on resume.
 
 The actor–critic research campaigns, sweep tools, and paper drafts live on the
 `actor_critic_research` branch. This branch retains the general learning fixes
 and validated task defaults; historical calibration evidence remains in
-`MIGRATION_PLAN.md`.
+`MIGRATION_HISTORY.md`.
 
 The [streamlining plan](STREAMLINING_PLAN.md) defines the calibration and
 acceptance protocol. The simulation worker fixes control and physics at 100 Hz,
@@ -625,7 +625,7 @@ mass DR. The fidelity and unapplied-action tools record the reference point and
 reject incompatible captures; regenerate old/unlabelled unapplied-action
 artifacts before opening the comparison notebook. Matching conventions alone
 do not establish matching physics or policy transfer. See
-[the migration checks and performance plan](MIGRATION_PLAN.md#com-state-migration-test-first-and-speed-recovery-2026-10-08).
+[the migration checks and performance plan](MIGRATION_HISTORY.md#com-state-migration-test-first-and-speed-recovery-2026-10-08).
 
 ### MuJoCo configuration
 

@@ -259,6 +259,9 @@ local gates before handoff.
 - Update `MIGRATION_PLAN.md` when parity evidence, campaign gates, backend
   status, or migration decisions change. Keep failed experiments and invalid
   evidence visible.
+- Move finished, dated records from `MIGRATION_PLAN.md` to
+  `MIGRATION_HISTORY.md`, leaving their open items in the plan. Both must stay
+  below the 100 KiB file limit.
 - Keep `AGENTS.md` limited to durable repository-wide rules.
 - Keep `.agents/skills/` procedural and source-linked. Avoid hard-coded branch
   heads, pass counts, performance numbers, or open/closed statuses that can be

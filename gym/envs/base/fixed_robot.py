@@ -300,7 +300,7 @@ class FixedRobot(BaseTask):
     def _reward_action_rate(self):
         nact = self.num_actuators
         error = torch.square(
-            self.dof_pos_history[:, :nact] - self.dof_pos_history[:, 2 * nact :]
+            self.dof_pos_history[:, :nact] - self.dof_pos_history[:, nact : 2 * nact]
         )
         return -torch.mean(error, dim=1)
 

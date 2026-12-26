@@ -3,6 +3,7 @@ import torch
 # import torch.nn as nn
 import torch.optim as optim
 
+from learning.modules.utils import update_normalization
 from learning.utils import create_uniform_generator, polyak_update
 
 
@@ -151,6 +152,17 @@ class SAC:
         self.mean_critic_2_loss /= count
 
         return None
+
+    def update_normalization(self, data):
+        critic_in = torch.cat((data["critic_obs"], data["actions"]), dim=-1)
+        update_normalization(self.actor, data["actor_obs"])
+        for critic in (
+            self.critic_1,
+            self.critic_2,
+            self.target_critic_1,
+            self.target_critic_2,
+        ):
+            update_normalization(critic, critic_in)
 
     def update_critic(self, batch):
         critic_obs = batch["critic_obs"]

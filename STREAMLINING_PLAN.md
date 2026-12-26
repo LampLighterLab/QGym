@@ -265,8 +265,8 @@ Concrete review candidates, not a deletion list:
 Sequence: fix fixture config isolation and backend cleanup; strengthen weak
 oracles; consolidate equivalent cases; remove demonstrated redundancy; fill the
 important gaps. The gaps include hand-calculated GAE/timeout/termination cases,
-rollout storage/temporal ordering, actual PPO updates, and normalization
-update/freeze/save/load behavior.
+rollout storage/temporal ordering, and actual PPO updates. Normalization
+update/freeze/save/load behavior is now covered.
 
 For proposed removals, name the behavior being retired or the replacement that
 still detects the counterexample. Use selected historical bug reintroductions
@@ -373,8 +373,8 @@ The first implementation slice adds:
   resets, and post-physics derived state; this is not every observation operation.
 - `tests/TEST_CATALOG.md`: all test files reviewed, collected-case inventory and
   setup/call/teardown durations, four fixture-isolation repairs, a signed gravity
-  oracle, and removal of two assignment/self-fixture tests. Learning math and
-  normalizer lifecycle gaps remain explicit review items.
+  oracle, and removal of two assignment/self-fixture tests. Learning math gaps
+  remain explicit review items.
 
 The required PPO `rollout_size` is now declared by `FixedRobotCfgPPO`, and unused
 PPO `storage_size` declarations are removed. Off-policy storage sizes remain.

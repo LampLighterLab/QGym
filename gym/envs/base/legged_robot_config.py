@@ -178,6 +178,7 @@ class LeggedRobotRunnerCfg(BaseConfig):
 
     class actor:
         init_noise_std = 1.0
+        add_noise = True
         hidden_dims = [512, 256, 128]
         # can be elu, relu, selu, crelu, lrelu, tanh, sigmoid
         activation = "elu"

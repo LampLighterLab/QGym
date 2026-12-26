@@ -116,7 +116,7 @@ class Go2TrotRunnerCfg(Go2RunnerCfg):
 
     class algorithm(Go2RunnerCfg.algorithm):
         # Retain the baseline geometry: RSL-RL alignment regressed sample
-        # efficiency and yaw tracking (see MIGRATION_PLAN.md).
+        # efficiency and yaw tracking (see MIGRATION_HISTORY.md).
         rollout_size = 2**16
         max_gradient_steps = 32
 
