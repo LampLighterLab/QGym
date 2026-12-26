@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import gym.envs as envs
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import resolve_device, task_registry
 from learning.algorithms import get_algorithm_class
 from learning.modules import get_critic_class
 from learning.runners import get_runner_class
@@ -154,3 +154,21 @@ def test_declared_task_runs_one_action_step_on_mujoco_cpu(task_name):
         assert torch.isfinite(env.torques).all()
     finally:
         env._backend.close()
+
+
+@pytest.mark.parametrize(
+    "backend, default, other", [("mujoco", "cpu", "cpu"), ("warp", "cuda:0", "cuda:1")]
+)
+def test_backend_decides_the_device_unless_another_gpu_is_named(
+    backend, default, other
+):
+    assert resolve_device(backend) == default
+    assert resolve_device(backend, other) == other
+
+
+@pytest.mark.parametrize(
+    "backend, device", [("mujoco", "cuda:0"), ("warp", "cpu"), ("vsim", "cpu")]
+)
+def test_a_device_the_backend_cannot_use_is_rejected(backend, device):
+    with pytest.raises(ValueError, match="cannot run on"):
+        resolve_device(backend, device)

@@ -46,7 +46,7 @@ class Backend:
 
 BACKENDS = (
     Backend("vsim", "vsim", "cuda:0"),
-    Backend("mujoco", "mujoco", "cuda:0"),
+    Backend("mujoco", "warp", "cuda:0"),
 )
 CONTACT_ACTIVE_N = 1.0e-4
 

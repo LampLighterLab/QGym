@@ -15,13 +15,17 @@ import random
 import torch
 
 from gym.utils.helpers import set_seed
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import (
+    add_backend_arguments,
+    resolve_device,
+    task_registry,
+)
 
 
 def get_play_args(argv=None):
     parser = argparse.ArgumentParser(description="Play a policy trained with Q2")
     parser.add_argument("--task", type=str, required=True)
-    parser.add_argument("--device", type=str, default="cpu")
+    add_backend_arguments(parser)
     parser.add_argument("--num_envs", type=int, default=32)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument(
@@ -49,13 +53,6 @@ def get_play_args(argv=None):
     )
     parser.add_argument("--headless", action="store_true", default=False)
     parser.add_argument(
-        "--backend",
-        type=str,
-        default="mujoco",
-        choices=["mujoco", "vsim"],
-        help="Physics backend (vsim is CUDA-only)",
-    )
-    parser.add_argument(
         "--viewer_ui",
         action="store_true",
         default=False,
@@ -75,6 +72,7 @@ def get_play_args(argv=None):
 
 
 def setup(args):
+    args.device = resolve_device(args.backend, args.device)
     # Register tasks (imports the task classes).
     import gym.envs  # noqa: F401
 
@@ -145,16 +143,9 @@ if __name__ == "__main__":
     args = get_play_args()
     with torch.no_grad():
         env, runner = setup(args)
-        # The MuJoCo warp (GPU) backend is headless-only: render() is a no-op and
-        # it has no passive viewer, so nothing draws.  Point the user at cpu.
-        if (
-            args.backend == "mujoco"
-            and not args.headless
-            and not hasattr(env._backend, "_viewer_overlay_fn")
-        ):
+        if args.backend == "warp" and not args.headless:
             print(
-                "WARNING: the MuJoCo warp (GPU) backend has no interactive viewer "
-                "— nothing will render. Use --device cpu for playback."
+                "WARNING: warp has no viewer. Use --backend mujoco to watch a policy."
             )
         if args.keyboard and hasattr(env, "commands") and not args.headless:
             # Each viewer has its own input model: MuJoCo dispatches key

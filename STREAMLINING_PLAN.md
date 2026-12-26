@@ -501,12 +501,12 @@ The commands used for the two calibration runs were:
 
 ```bash
 uv run --frozen -m scripts.regression_pendulum_training \
-    --backend mujoco --device cuda:0 \
+    --backend warp \
     --output logs/streamlining/pendulum/warp_seed7 \
     > logs/streamlining/warp_training.log 2>&1
 
 uv run --frozen -m scripts.regression_pendulum_training \
-    --backend vsim --device cuda:0 \
+    --backend vsim \
     --output logs/streamlining/pendulum/vsim_seed7 \
     > logs/streamlining/vsim_training.log 2>&1
 ```
@@ -537,7 +537,7 @@ For example, the Go2 CPU calibration command was:
 
 ```bash
 uv run --frozen -m scripts.benchmark_simulation run \
-    --backend cpu --task go2trot --num-envs 256 \
+    --backend mujoco --task go2trot --num-envs 256 \
     --profile task_timeout --steps 50 --warmup 100 --repeats 5 \
     --output logs/streamlining/speed/cpu_go2_calibration.json \
     > logs/streamlining/speed/cpu_go2_calibration.log 2>&1

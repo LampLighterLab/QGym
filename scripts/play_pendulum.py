@@ -19,13 +19,17 @@ import torch
 import matplotlib.pyplot as plt
 
 from gym.utils.helpers import set_seed
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import (
+    add_backend_arguments,
+    resolve_device,
+    task_registry,
+)
 
 
 def get_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--task", type=str, default="pendulum")
-    p.add_argument("--device", type=str, default="cpu")
+    add_backend_arguments(p)
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--load_run", type=str, default=None)
     p.add_argument("--checkpoint", type=int, default=-1)
@@ -53,6 +57,7 @@ def get_args():
 
 
 def setup(args):
+    args.device = resolve_device(args.backend, args.device)
     import gym.envs  # noqa: F401  (registers tasks)
 
     env_cfg, train_cfg = task_registry.get_cfgs(args.task)
@@ -81,7 +86,11 @@ def setup(args):
     set_seed(seed)
 
     env = task_registry.make_env(
-        args.task, env_cfg, device=args.device, headless=not args.viewer
+        args.task,
+        env_cfg,
+        device=args.device,
+        headless=not args.viewer,
+        backend=args.backend,
     )
     runner = task_registry.make_alg_runner(env, train_cfg)
     runner.switch_to_eval()

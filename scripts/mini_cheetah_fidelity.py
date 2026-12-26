@@ -28,8 +28,8 @@ every backend; contact termination is disabled so trajectories run full length.
 Let PF="scripts/mini_cheetah_fidelity.py", F=logs/mc_fid (for vsim, prefix
 `uv run` and pass `--backend vsim`):
 
-    uv run $PF run --probe drop --backend mujoco --device cpu    --out $F/drop_cpu.npz
-    uv run $PF run --probe step --backend mujoco --device cuda:0 --out $F/step_warp.npz
+    uv run $PF run --probe drop --backend mujoco --out $F/drop_cpu.npz
+    uv run $PF run --probe step --backend warp   --out $F/step_warp.npz
     uv run $PF compare $F/drop_*.npz
 
 Expectation: cpu ~= warp tight (same MuJoCo model/solver). Differences in the
@@ -48,7 +48,11 @@ import torch
 from gym import GYM_ROOT_DIR
 from gym.envs.mini_cheetah.mini_cheetah_config import MINI_CHEETAH_DOF_NAMES
 from gym.utils.helpers import set_seed
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import (
+    add_backend_arguments,
+    resolve_device,
+    task_registry,
+)
 
 TASK = "mini_cheetah_ref"
 NONCONTACT_PROBES = ("torque", "damping", "kinematics", "reaction")
@@ -507,6 +511,7 @@ def run_slide(env, n_steps, settle_steps, initial_speed):
 
 
 def run(args):
+    args.device = resolve_device(args.backend, args.device)
     hz_key = "ctrl_frequency"
     environment_overrides = {
         "terrain_properties": {
@@ -966,8 +971,7 @@ def main():
         choices=["drop", "step", *NONCONTACT_PROBES, *CONTACT_PROBES],
         required=True,
     )
-    r.add_argument("--backend", choices=["mujoco", "vsim"], default="mujoco")
-    r.add_argument("--device", default="cpu")
+    add_backend_arguments(r)
     r.add_argument(
         "--num_envs",
         type=int,

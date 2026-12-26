@@ -43,22 +43,22 @@ horizon is the independent variable.
 Start with a CPU smoke run:
 
 ```bash
-uv run --frozen scripts/train.py --task TASK --backend mujoco --device cpu --num_envs 8 --max_iterations 2 --headless --disable_wandb
+uv run --frozen scripts/train.py --task TASK --backend mujoco --num_envs 8 --max_iterations 2 --headless --disable_wandb
 ```
 
 Use MuJoCo Warp only after CPU/unit correctness:
 
 ```bash
-uv run --frozen scripts/train.py --task TASK --backend mujoco --device cuda:0 --headless
+uv run --frozen scripts/train.py --task TASK --backend warp --headless
 ```
 
 The first Warp run may compile kernels. Treat constraint-capacity warnings as
 physics failures, not log noise.
 
-Run VSim only through its process environment:
+Run VSim, which needs its licensed extra:
 
 ```bash
-uv run scripts/train.py --task TASK --backend vsim --device cuda:0 --headless
+uv run scripts/train.py --task TASK --backend vsim --headless
 ```
 
 Use `--disable_wandb` for local discriminators. Otherwise configure credentials

@@ -120,7 +120,7 @@ class CampaignState:
 
 
 BACKENDS = (
-    Backend("warp", "mujoco", "cuda:0"),
+    Backend("warp", "warp", "cuda:0"),
     Backend("vsim", "vsim", "cuda:0"),
     Backend("cpu", "mujoco", "cpu"),
 )

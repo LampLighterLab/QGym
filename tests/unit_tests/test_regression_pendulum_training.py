@@ -120,8 +120,6 @@ def test_cpu_worker_trains_evaluates_and_resumes_real_checkpoint(
             "scripts.regression_pendulum_training",
             "--backend",
             "mujoco",
-            "--device",
-            "cpu",
             "--iterations",
             "2",
             "--num-envs",

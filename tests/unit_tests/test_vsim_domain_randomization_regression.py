@@ -55,7 +55,7 @@ def _go2trot(mode, *, randomized=False):
     )
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)
     set_seed(cfg.seed)
-    backend = select_backend(cfg, "cuda:0", "vsim")
+    backend = select_backend("vsim")
     try:
         env = Go2Trot(cfg, "cuda:0", True, backend)
         _restore_initial_state(env)

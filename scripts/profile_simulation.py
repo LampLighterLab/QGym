@@ -17,6 +17,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+from gym.utils.task_registry import BACKENDS
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMED_FUNCTION = "profiled_steps"
@@ -26,7 +28,7 @@ def get_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", choices=("nsys", "py-spy"), required=True)
     parser.add_argument("--task", choices=("go2trot", "pendulum"), default="go2trot")
-    parser.add_argument("--backend", choices=("cpu", "warp", "vsim"), required=True)
+    parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--num-envs", type=int, default=4096)
     parser.add_argument("--sets", type=int, default=1)
     parser.add_argument("--profile", default="task_timeout")
@@ -43,7 +45,7 @@ def get_args(argv=None):
         "--output", type=Path, required=True, help="new artifact directory"
     )
     args = parser.parse_args(argv)
-    if args.tool == "nsys" and args.backend == "cpu":
+    if args.tool == "nsys" and args.backend == "mujoco":
         parser.error("use --tool py-spy for the CPU baseline; nsys captures CUDA here")
     return args
 

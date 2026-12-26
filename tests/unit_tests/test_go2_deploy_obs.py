@@ -204,7 +204,7 @@ def test_deploy_observations_match_cpu_task_at_100hz(include_applied_action):
     cfg.init_state.pos = [0.0, 0.0, 3.0]
     cfg.init_state.reset_mode = "reset_to_basic"
     task_registry.convert_frequencies_to_params(cfg, Go2TrotRunnerCfg())
-    backend = select_backend(cfg, "cpu", "mujoco")
+    backend = select_backend("mujoco")
     try:
         env = Go2Trot(cfg, "cpu", True, backend)
         assert env.dt == 0.01 and cfg.sim_dt == 0.01

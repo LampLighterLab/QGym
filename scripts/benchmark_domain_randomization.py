@@ -245,7 +245,7 @@ def profile_trials(env, backend_label, profile, steps, repeats, warmup_steps):
 def backend_selection(label):
     return {
         "cpu": ("mujoco", "cpu"),
-        "warp": ("mujoco", "cuda:0"),
+        "warp": ("warp", "cuda:0"),
         "vsim": ("vsim", "cuda:0"),
     }[label]
 

@@ -109,7 +109,7 @@ def test_derived_contact_roundoff_does_not_change_requested_initial_conditions()
 
 @pytest.mark.parametrize("profile", ["backend_step", "task_empty", "task_timeout"])
 def test_cpu_workload_advances_and_restores_physics_and_task_state(profile):
-    workload = build_workload("pendulum", "cpu", 8, 7, 1, profile, 20)
+    workload = build_workload("pendulum", "mujoco", 8, 7, 1, profile, 20)
     try:
         initial = workload.env.dof_state.clone()
         profiled_steps(workload, 20)
@@ -127,7 +127,7 @@ def test_cpu_workload_advances_and_restores_physics_and_task_state(profile):
 
 
 def test_scheduled_timeout_masks_have_exact_rate_and_staggered_envs():
-    workload = build_workload("pendulum", "cpu", 8, 7, 1, "task_timeout", 1000)
+    workload = build_workload("pendulum", "mujoco", 8, 7, 1, "task_timeout", 1000)
     try:
         assert sum(int(mask.sum()) for mask in workload.masks) == 8
         assert torch.stack(workload.masks).sum(dim=0).tolist() == [1] * 8

@@ -7,7 +7,7 @@ velocity-impulse tests. Every run writes an NPZ artifact; hardware scorecards
 also write a human-readable JSON summary.
 
     uv run scripts/eval_policy.py --ckpt logs/pendulum_cpu --train_label cpu \
-        --eval_backend mujoco --eval_device cpu --out logs/rl_eval/cpu__cpu.npz
+        --eval_backend mujoco --out logs/rl_eval/cpu__cpu.npz
 
     # cross-engine: a cpu-trained policy evaluated under vsim
     uv run scripts/eval_policy.py --ckpt logs/pendulum_cpu \
@@ -42,7 +42,7 @@ from gym.utils.legged_eval_metrics import (
 )
 from gym.utils.original_cfg import load_original_cfgs_from_run, original_cfg_source_dir
 from gym.utils.policy_io import state_component_names, state_component_scales
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import BACKENDS, resolve_device, task_registry
 from gym.utils.torch_quat import quat_rotate_inverse
 
 
@@ -376,8 +376,8 @@ def main():
     p.add_argument("--task", default="pendulum")
     p.add_argument("--ckpt", required=True, help="run dir or model_*.pt")
     p.add_argument("--train_label", required=True, help="e.g. cpu / warp / vsim")
-    p.add_argument("--eval_backend", choices=["mujoco", "vsim"], default="mujoco")
-    p.add_argument("--eval_device", default="cpu")
+    p.add_argument("--eval_backend", choices=BACKENDS, default="mujoco")
+    p.add_argument("--eval_device", help="choose among several GPUs, e.g. cuda:1")
     p.add_argument("--eval_label", default=None, help="defaults to backend/device")
     p.add_argument("--num_envs", type=int, default=1024)
     p.add_argument("--t_end", type=float, default=10.0)
@@ -511,6 +511,7 @@ def main():
     )
     p.add_argument("--out", required=True)
     args = p.parse_args()
+    args.eval_device = resolve_device(args.eval_backend, args.eval_device)
 
     eval_label = args.eval_label or (
         args.eval_backend

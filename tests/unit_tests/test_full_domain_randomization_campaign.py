@@ -38,7 +38,7 @@ def _protocol():
         "excluded_training": [],
         "backends": [
             {"label": "cpu", "physics_backend": "mujoco", "device": "cpu"},
-            {"label": "warp", "physics_backend": "mujoco", "device": "cuda:0"},
+            {"label": "warp", "physics_backend": "warp", "device": "cuda:0"},
             {"label": "vsim", "physics_backend": "vsim", "device": "cuda:0"},
         ],
         "bundles": {

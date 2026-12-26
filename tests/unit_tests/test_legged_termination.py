@@ -14,8 +14,8 @@ import torch
 from gym.utils.task_registry import task_registry
 
 
-def _build_env(device: str):
-    if device.startswith("cuda"):
+def _build_env(backend: str):
+    if backend == "warp":
         if not torch.cuda.is_available():
             pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
 
@@ -28,7 +28,7 @@ def _build_env(device: str):
     train_cfg.seed = 0
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
 
-    return task_registry.make_env("mini_cheetah", env_cfg, device=device, headless=True)
+    return task_registry.make_env("mini_cheetah", env_cfg, backend=backend)
 
 
 def _run_drop_and_detect(env) -> bool:
@@ -58,7 +58,7 @@ def _run_drop_and_detect(env) -> bool:
 
 
 def test_termination_on_base_contact_cpu():
-    env = _build_env(device="cpu")
+    env = _build_env("mujoco")
     try:
         assert _run_drop_and_detect(env), (
             "base never registered contact force after upside-down fall — "
@@ -70,7 +70,7 @@ def test_termination_on_base_contact_cpu():
 
 @pytest.mark.warp
 def test_termination_on_base_contact_warp():
-    env = _build_env(device="cuda:0")
+    env = _build_env("warp")
     try:
         assert _run_drop_and_detect(env), (
             "base never registered contact force after upside-down fall — "

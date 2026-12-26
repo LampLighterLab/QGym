@@ -23,8 +23,8 @@ import torch
 from gym.utils.task_registry import task_registry
 
 
-def _build_env(device: str):
-    if device.startswith("cuda"):
+def _build_env(backend: str):
+    if backend == "warp":
         if not torch.cuda.is_available():
             pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
 
@@ -40,7 +40,7 @@ def _build_env(device: str):
     env_cfg.push_robots.toggle = False
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
 
-    return task_registry.make_env("mini_cheetah", env_cfg, device=device, headless=True)
+    return task_registry.make_env("mini_cheetah", env_cfg, backend=backend)
 
 
 def _step_and_check_liveness(env):
@@ -95,8 +95,8 @@ def _step_and_check_liveness(env):
     )
 
 
-def _build_env_reset_to_basic(device: str, base_z: float):
-    if device.startswith("cuda"):
+def _build_env_reset_to_basic(backend: str, base_z: float):
+    if backend == "warp":
         if not torch.cuda.is_available():
             pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
 
@@ -111,19 +111,19 @@ def _build_env_reset_to_basic(device: str, base_z: float):
     env_cfg.seed = 0
     train_cfg.seed = 0
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
-    return task_registry.make_env("mini_cheetah", env_cfg, device=device, headless=True)
+    return task_registry.make_env("mini_cheetah", env_cfg, backend=backend)
 
 
-def _assert_base_spawns_at_configured_height(device: str):
+def _assert_base_spawns_at_configured_height(backend: str):
     # The task writes DOF and root views before one atomic reset commit. This
     # guards against rebuilding root_states from native qpos before the task's
     # pending root write has been committed.
     base_z = 0.42
-    env = _build_env_reset_to_basic(device, base_z)
+    env = _build_env_reset_to_basic(backend, base_z)
     try:
         z = env.root_states[:, 2]
         assert torch.allclose(z, torch.full_like(z, base_z), atol=2e-2), (
-            f"floating base spawned at z={z.tolist()} on {device}, expected "
+            f"floating base spawned at z={z.tolist()} on {backend}, expected "
             f"~{base_z} — the atomic reset did not preserve the pending root state"
         )
     finally:
@@ -131,16 +131,16 @@ def _assert_base_spawns_at_configured_height(device: str):
 
 
 def test_floating_base_reset_placement_cpu():
-    _assert_base_spawns_at_configured_height("cpu")
+    _assert_base_spawns_at_configured_height("mujoco")
 
 
 @pytest.mark.warp
 def test_floating_base_reset_placement_warp():
-    _assert_base_spawns_at_configured_height("cuda:0")
+    _assert_base_spawns_at_configured_height("warp")
 
 
 def test_task_state_liveness_cpu():
-    env = _build_env(device="cpu")
+    env = _build_env("mujoco")
     try:
         _step_and_check_liveness(env)
     finally:
@@ -149,7 +149,7 @@ def test_task_state_liveness_cpu():
 
 @pytest.mark.warp
 def test_task_state_liveness_warp():
-    env = _build_env(device="cuda:0")
+    env = _build_env("warp")
     try:
         _step_and_check_liveness(env)
     finally:

@@ -913,7 +913,6 @@ literature survey.
 uv run --frozen scripts/train.py \
   --task pendulum \
   --backend mujoco \
-  --device cpu \
   --num_envs 8 \
   --max_iterations 2 \
   --headless \
@@ -922,10 +921,9 @@ uv run --frozen scripts/train.py \
 # CUDA training
 uv run --frozen scripts/train.py \
   --task mini_cheetah \
-  --backend mujoco \
-  --device cuda:0 \
+  --backend warp \
   --headless
 
 # Interactive CPU playback
-uv run --frozen scripts/play.py --task mini_cheetah --device cpu
+uv run --frozen scripts/play.py --task mini_cheetah
 ```

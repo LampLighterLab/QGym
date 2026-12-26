@@ -106,7 +106,7 @@ With another PyTorch build, the backend itself needs a CUDA 12.4 driver or newer
 GPU training is headless:
 
 ```bash
-uv run --frozen scripts/train.py --task mini_cheetah --device cuda:0 \
+uv run --frozen scripts/train.py --task mini_cheetah --backend warp \
     --num_envs 4096 --headless
 ```
 
@@ -161,7 +161,7 @@ license and activation files under `thirdparty/vlearn/` by itself:
 
 ```bash
 uv run --frozen --extra vsim scripts/train.py --task mini_cheetah \
-    --backend vsim --device cuda:0 --num_envs 4096 --headless
+    --backend vsim --num_envs 4096 --headless
 ```
 
 Never commit the wheel, license files, or activation data.
@@ -200,16 +200,16 @@ allows deployment-only machines to install without the local VSim wheel.
 
 ```bash
 # Pendulum (fixed-base, 1 DOF) — with GUI viewer
-uv run --frozen scripts/train.py --task pendulum --device cpu --num_envs 256
+uv run --frozen scripts/train.py --task pendulum --num_envs 256
 
 # Mini Cheetah (floating-base, 12 DOFs) — with GUI viewer
-uv run --frozen scripts/train.py --task mini_cheetah --device cpu --num_envs 64
+uv run --frozen scripts/train.py --task mini_cheetah --num_envs 64
 
 # Headless (no viewer window)
-uv run --frozen scripts/train.py --task pendulum --device cpu --num_envs 256 --headless
+uv run --frozen scripts/train.py --task pendulum --num_envs 256 --headless
 
 # GPU training (Linux only, requires mujoco-warp)
-uv run --frozen scripts/train.py --task mini_cheetah --device cuda:0 --num_envs 4096 --headless
+uv run --frozen scripts/train.py --task mini_cheetah --backend warp --num_envs 4096 --headless
 ```
 
 Training follows the task's domain-randomization config exactly. There is no
@@ -307,11 +307,8 @@ uv run --frozen scripts/eval_go2_policy.py \
     --iterations 100 250 500
 ```
 
-The evaluator defaults to `--backend mjx`, which is the public shorthand here
-for Q2's MuJoCo Warp backend on `cuda:0` (it does not invoke the separate
-Google DeepMind MJX package). Use `--backend mujoco` for MuJoCo CPU, or launch
-with `uv run --frozen --extra vsim ... --backend vsim` for VSim on `cuda:0`.
-The GPU default requires the `gpu` extra described above.
+The evaluator defaults to `--backend warp`, which requires the `gpu` extra
+described above. Use `--backend mujoco` or `--backend vsim` for the others.
 
 Go2Trot bounds each full desired joint position (default offset, gait reference,
 and policy residual) to the robot's joint limits before PD control. Observations
@@ -391,7 +388,7 @@ training profile with one PyTorch thread:
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --frozen scripts/train.py \
-    --task pendulum --backend mujoco --device cpu --seed 7 \
+    --task pendulum --backend mujoco --seed 7 \
     --headless --disable_wandb
 ```
 
@@ -409,7 +406,7 @@ weights, with its own replay and optimizer settings:
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --frozen scripts/train.py \
-    --task sac_pendulum --backend mujoco --device cpu --seed 7 \
+    --task sac_pendulum --backend mujoco --seed 7 \
     --headless --disable_wandb
 ```
 
@@ -479,10 +476,10 @@ checkpoints on a native physical-state grid, records applied torques, and checks
 fresh-runner checkpoint restoration and one additional update:
 
 ```bash
-uv run --frozen -m scripts.regression_pendulum_training --backend mujoco \
-    --device cuda:0 --output logs/streamlining/pendulum/warp_seed7
+uv run --frozen -m scripts.regression_pendulum_training --backend warp \
+    --output logs/streamlining/pendulum/warp_seed7
 uv run --frozen --extra vsim -m scripts.regression_pendulum_training \
-    --backend vsim --device cuda:0 --output logs/streamlining/pendulum/vsim_seed7
+    --backend vsim --output logs/streamlining/pendulum/vsim_seed7
 ```
 
 These commands calibrate the proposed learning targets; `--require-learning`
@@ -556,7 +553,8 @@ expected and not an error.
 uv run scripts/train.py [OPTIONS]
 
   --task TEXT          Task name (required). See "Available Tasks" below.
-  --device TEXT        "cpu" or "cuda:0" (default: cpu)
+  --backend TEXT       mujoco (CPU, default), warp (GPU) or vsim (GPU, licensed)
+  --device TEXT        Choose among several GPUs, e.g. cuda:1 (default: cuda:0)
   --num_envs INT      Number of parallel environments (default: from task config)
   --max_iterations INT Training iterations (default: from task config)
   --seed INT          Random seed
@@ -596,10 +594,13 @@ BaseTask
          └── ConcreteTask   ← rewards, observations
 ```
 
-Backend is selected automatically based on `--device`:
+`--backend` selects the engine, and the engine decides the device:
 
-- `cpu` → MuJocoCPUBackend (macOS always uses this)
-- `cuda:0` → MuJocoWarpBackend
+- `mujoco` → MuJocoCPUBackend on the CPU (the default, and the only one on macOS)
+- `warp` → MuJocoWarpBackend on `cuda:0`
+- `vsim` → VSimBackend on `cuda:0`
+
+Pass `--device cuda:1` only to choose among several GPUs.
 
 ### State reference points
 
@@ -806,18 +807,18 @@ GPU backends:
 ```bash
 uv run --frozen python -m pytest -q
 uv run --frozen scripts/train.py --task my_robot --backend mujoco \
-    --device cpu --num_envs 8 --max_iterations 2 --headless --disable_wandb
+    --num_envs 8 --max_iterations 2 --headless --disable_wandb
 ```
 
 ## Platform Notes
 
 ### macOS (Apple Silicon / Intel)
 
-Works out of the box with `--device cpu`. The CPU backend uses plain
+Works out of the box. The CPU backend uses plain
 `mujoco.mj_step` with one MjData per environment (Python loop).
 Performance scales linearly with `--num_envs`.
 
-GPU training (`--device cuda:0`) is not available on macOS.
+GPU training (`--backend warp`) is not available on macOS.
 
 **GUI viewer on macOS:** MuJoCo's passive viewer requires `mjpython` (bundled
 with the `mujoco` pip package) instead of the standard Python interpreter.
@@ -828,19 +829,19 @@ interpreter, create the venv using Homebrew's Python 3.11 instead:
 brew install python@3.11   # if not already installed
 uv venv --python "$(brew --prefix python@3.11)/bin/python3.11"
 uv sync --frozen
-.venv/bin/mjpython scripts/train.py --task mini_cheetah --device cpu --num_envs 64
+.venv/bin/mjpython scripts/train.py --task mini_cheetah --num_envs 64
 ```
 
 Alternatively, use `--headless` to skip the viewer entirely (works with uv's default Python).
 
 ### Linux (CPU)
 
-Same as macOS. Use `--device cpu`.
+Same as macOS.
 
 ### Linux (GPU)
 
 Requires the NVIDIA driver and the `gpu` extra (`uv sync --frozen --extra gpu`).
-Use `--device cuda:0` for GPU-accelerated vectorized physics.
+Use `--backend warp` for GPU-accelerated vectorized physics.
 Typically 10-15x faster than CPU for large `--num_envs` (4096+).
 
 The GUI viewer is not available with the Warp backend. Use `--headless`.

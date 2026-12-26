@@ -10,9 +10,7 @@ Examples:
     GO2_EVAL_DIR=logs/go2_evaluation \
         uv run --frozen marimo edit notebooks/go2_policy_evaluation.py
 
-The default ``--backend mjx`` selects Q2's MuJoCo Warp path on ``cuda:0``.
-Use ``--backend mujoco`` for MuJoCo CPU. For VSim, launch this script through
-``uv run`` and pass ``--backend vsim``.
+The default backend is ``warp``; pass ``--backend mujoco`` or ``vsim`` for others.
 """
 
 import argparse
@@ -22,14 +20,10 @@ import subprocess
 import sys
 
 from gym.utils.legged_eval_metrics import GO2_COMMAND_CASES
+from gym.utils.task_registry import add_backend_arguments, resolve_device
 
 
 CHECKPOINT_PATTERN = re.compile(r"model_(\d+)\.pt$")
-EVALUATION_BACKENDS = {
-    "mjx": ("mujoco", "cuda:0", "mujoco-cuda:0"),
-    "mujoco": ("mujoco", "cpu", "mujoco-cpu"),
-    "vsim": ("vsim", "cuda:0", "vsim"),
-}
 
 
 def parse_labeled_path(value):
@@ -83,17 +77,6 @@ def _filename_label(value):
     return cleaned
 
 
-def resolve_evaluation_backend(name):
-    """Map the evaluator's public backend name to Q2's backend/device pair."""
-    try:
-        return EVALUATION_BACKENDS[name]
-    except KeyError as error:
-        options = ", ".join(EVALUATION_BACKENDS)
-        raise ValueError(
-            f"unknown evaluation backend {name!r}; choose {options}"
-        ) from error
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -110,13 +93,7 @@ def main():
         default=["latest"],
         help="checkpoint iterations selected from every run directory",
     )
-    parser.add_argument(
-        "--backend",
-        choices=list(EVALUATION_BACKENDS),
-        default="mjx",
-        help="mjx: MuJoCo Warp on cuda:0 (default); mujoco: MuJoCo CPU; "
-        "vsim: VSim on cuda:0",
-    )
+    add_backend_arguments(parser, default="warp")
     parser.add_argument("--num_envs", type=int, default=200)
     parser.add_argument("--duration", type=float, default=5.0)
     parser.add_argument("--settling_time", type=float, default=0.5)
@@ -142,14 +119,11 @@ def main():
             f"num_envs must be a positive multiple of {len(GO2_COMMAND_CASES)}"
         )
     reset_modes = args.reset_mode or ["reset_to_range"]
-    eval_backend, eval_device, evaluation_label = resolve_evaluation_backend(
-        args.backend
-    )
+    device = resolve_device(args.backend, args.device)
     repo_root = Path(__file__).resolve().parents[1]
     evaluator = repo_root / "scripts" / "eval_policy.py"
     output_dir = args.out_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    filename_evaluation_label = _filename_label(evaluation_label)
 
     for label, policy_path in args.policy:
         checkpoints = resolve_policy_checkpoints(policy_path, args.iterations)
@@ -159,7 +133,7 @@ def main():
                 mode_label = reset_mode.removeprefix("reset_to_")
                 output = output_dir / (
                     f"{filename_label}__iter_{iteration:05d}"
-                    f"__{filename_evaluation_label}__{mode_label}__seed_{args.seed}.npz"
+                    f"__{args.backend}__{mode_label}__seed_{args.seed}.npz"
                 )
                 if output.exists() and not args.force:
                     raise FileExistsError(
@@ -175,11 +149,11 @@ def main():
                     "--train_label",
                     label,
                     "--eval_backend",
-                    eval_backend,
+                    args.backend,
                     "--eval_device",
-                    eval_device,
+                    device,
                     "--eval_label",
-                    evaluation_label,
+                    args.backend,
                     "--num_envs",
                     str(args.num_envs),
                     "--t_end",

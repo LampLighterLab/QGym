@@ -26,49 +26,40 @@ if (( BATCH_SIZE < TRAIN_ENVS || BATCH_SIZE % TRAIN_ENVS != 0 )); then
   exit 2
 fi
 
-train() {  # backend device envs experiment
+train() {  # backend experiment
   local backend=$1
-  local device=$2
-  local envs=$3
-  local experiment=$4
-  local -a backend_args=()
-  if [[ "$backend" == "vsim" ]]; then
-    backend_args=(--backend vsim)
-  fi
+  local experiment=$2
   uv run scripts/train.py \
     --task mini_cheetah_ref \
-    --device "$device" \
-    --num_envs "$envs" \
+    --backend "$backend" \
+    --num_envs "$TRAIN_ENVS" \
     --batch_size "$BATCH_SIZE" \
     --max_iterations "$ITERS" \
     --seed "$SEED" \
     --headless \
     --disable_wandb \
-    --experiment_name "$experiment" \
-    "${backend_args[@]}"
+    --experiment_name "$experiment"
 }
 
 echo "== training: $TRAIN_ENVS envs, $((BATCH_SIZE / TRAIN_ENVS)) steps/env =="
-train mujoco cuda:0 "$TRAIN_ENVS" mini_cheetah_ref_warp
-train vsim   cuda:0 "$TRAIN_ENVS" mini_cheetah_ref_vsim
-train mujoco cpu    "$TRAIN_ENVS" mini_cheetah_ref_cpu
+train warp mini_cheetah_ref_warp
+train vsim mini_cheetah_ref_vsim
+train mujoco mini_cheetah_ref_cpu
 
-# eval one (train_label, eval_backend, eval_device, eval_label, mode, out, extra)
+# eval one (train_label, eval_backend, eval_label, mode, num_envs, out, extra)
 eval_cell() {
   local train_label=$1
   local eval_backend=$2
-  local eval_device=$3
-  local eval_label=$4
-  local reset_mode=$5
-  local num_envs=$6
-  local output=$7
-  local -a extra=("${@:8}")
+  local eval_label=$3
+  local reset_mode=$4
+  local num_envs=$5
+  local output=$6
+  local -a extra=("${@:7}")
   uv run scripts/eval_policy.py \
     --task mini_cheetah_ref \
     --ckpt "logs/mini_cheetah_ref_$train_label" \
     --train_label "$train_label" \
     --eval_backend "$eval_backend" \
-    --eval_device "$eval_device" \
     --eval_label "$eval_label" \
     --num_envs "$num_envs" \
     --t_end "$T_END" \
@@ -79,15 +70,15 @@ eval_cell() {
 
 echo "== transfer matrix (reset_to_range) =="
 for tr in cpu warp vsim; do
-  eval_cell "$tr" mujoco cpu    cpu  reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__cpu.npz"
-  eval_cell "$tr" mujoco cuda:0 warp reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__warp.npz"
-  eval_cell "$tr" vsim   cuda:0 vsim reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__vsim.npz"
+  eval_cell "$tr" mujoco cpu  reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__cpu.npz"
+  eval_cell "$tr" warp   warp reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__warp.npz"
+  eval_cell "$tr" vsim   vsim reset_to_range "$EVAL_ENVS" "logs/mc_rl_eval/${tr}__vsim.npz"
 done
 
 echo "== DOF samples (reset_to_basic, identical IC) =="
 for tr in cpu warp vsim; do
-  eval_cell "$tr" mujoco cpu    cpu  reset_to_basic 4 "logs/mc_rl_sample/${tr}__cpu.npz"  --record_dof
-  eval_cell "$tr" mujoco cuda:0 warp reset_to_basic 4 "logs/mc_rl_sample/${tr}__warp.npz" --record_dof
-  eval_cell "$tr" vsim   cuda:0 vsim reset_to_basic 4 "logs/mc_rl_sample/${tr}__vsim.npz" --record_dof
+  eval_cell "$tr" mujoco cpu  reset_to_basic 4 "logs/mc_rl_sample/${tr}__cpu.npz"  --record_dof
+  eval_cell "$tr" warp   warp reset_to_basic 4 "logs/mc_rl_sample/${tr}__warp.npz" --record_dof
+  eval_cell "$tr" vsim   vsim reset_to_basic 4 "logs/mc_rl_sample/${tr}__vsim.npz" --record_dof
 done
 echo "== done -> notebooks/mini_cheetah_ref.py =="

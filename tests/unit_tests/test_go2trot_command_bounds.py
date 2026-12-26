@@ -30,7 +30,7 @@ def task():
         "calf_joint": -1.0,
     }
     task_registry.convert_frequencies_to_params(cfg, Go2TrotRunnerCfg())
-    backend = select_backend(cfg, "cpu", "mujoco")
+    backend = select_backend("mujoco")
     try:
         env = Go2Trot(cfg, "cpu", True, backend)
         assert env.dt == 0.01 and env.cfg.sim_dt == 0.01

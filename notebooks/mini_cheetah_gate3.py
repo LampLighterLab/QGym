@@ -259,7 +259,7 @@ def _(
 
 @app.cell
 def _(campaign_paths, mo):
-    def _play_command(run_path, backend, device, headless=False):
+    def _play_command(run_path, backend, headless=False):
         if run_path is None:
             return "# checkpoint not found"
         _parts = [
@@ -267,7 +267,6 @@ def _(campaign_paths, mo):
             "scripts/play.py",
             "--task mini_cheetah_ref",
             f"--backend {backend}",
-            f"--device {device}",
             "--num_envs 1",
             "--seed 0",
             f"--experiment_name {run_path.parent.name}",
@@ -283,47 +282,41 @@ def _(campaign_paths, mo):
             "CPU baseline — native MuJoCo CPU viewer",
             campaign_paths.get("cpu baseline training"),
             "mujoco",
-            "cpu",
             False,
         ),
         (
             "Warp baseline — exact native CUDA runtime (headless)",
             campaign_paths.get("warp baseline training"),
-            "mujoco",
-            "cuda:0",
+            "warp",
             True,
         ),
         (
             "VSim baseline — native VSim viewer",
             campaign_paths.get("vsim baseline training"),
             "vsim",
-            "cuda:0",
             False,
         ),
         (
             "Warp batch 32768 — exact native CUDA runtime (headless)",
             campaign_paths.get("warp batch-32768 training"),
-            "mujoco",
-            "cuda:0",
+            "warp",
             True,
         ),
         (
             "VSim batch 32768 — native VSim viewer",
             campaign_paths.get("vsim batch-32768 training"),
             "vsim",
-            "cuda:0",
             False,
         ),
     ]
     _blocks = "\n\n".join(
         f"**{_label}**\n\n```bash\n"
-        f"{_play_command(_path, _backend, _device, _headless)}\n```"
-        for _label, _path, _backend, _device, _headless in _specs
+        f"{_play_command(_path, _backend, _headless)}\n```"
+        for _label, _path, _backend, _headless in _specs
     )
     _warp_visible = _play_command(
         campaign_paths.get("warp baseline training"),
         "mujoco",
-        "cpu",
     )
     mo.md(
         f"""

@@ -161,8 +161,7 @@ def _assert_link_mass_changes_acceleration(backend):
 
 
 def _build_randomized_task(
-    device,
-    backend_name="mujoco",
+    backend_name,
     *,
     contact_friction=(0.5, 1.0),
     stiffness=None,
@@ -175,7 +174,11 @@ def _build_randomized_task(
         MiniCheetahCfg,
         MiniCheetahRunnerCfg,
     )
-    from gym.utils.task_registry import select_backend, task_registry
+    from gym.utils.task_registry import (
+        resolve_device,
+        select_backend,
+        task_registry,
+    )
 
     cfg = MiniCheetahCfg()
     runner_cfg = MiniCheetahRunnerCfg()
@@ -195,12 +198,13 @@ def _build_randomized_task(
         if values is not None
     }
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)
-    backend = select_backend(cfg, device, backend_name)
-    return MiniCheetah(cfg, device, True, backend)
+    device = resolve_device(backend_name)
+    return MiniCheetah(cfg, device, True, select_backend(backend_name))
 
 
-def _assert_task_startup_friction_randomization(device, backend_name="mujoco"):
-    env = _build_randomized_task(device, backend_name)
+def _assert_task_startup_friction_randomization(backend_name):
+    env = _build_randomized_task(backend_name)
+    device = env.device
     try:
         generator = torch.Generator(device=device).manual_seed(17)
         expected_initial = 0.5 + 0.5 * torch.rand(4, generator=generator, device=device)
@@ -211,7 +215,7 @@ def _assert_task_startup_friction_randomization(device, backend_name="mujoco"):
             env.domain_randomizer.contact_friction, expected_initial
         )
 
-        env._reset_idx(_reset_mask(4, device, [1, 3]))
+        env._reset_idx(_reset_mask(4, env.device, [1, 3]))
         torch.testing.assert_close(
             env.domain_randomizer.contact_friction, expected_initial
         )
@@ -219,9 +223,8 @@ def _assert_task_startup_friction_randomization(device, backend_name="mujoco"):
         env._backend.close()
 
 
-def _assert_task_pd_randomization(device, backend_name="mujoco"):
+def _assert_task_pd_randomization(backend_name):
     env = _build_randomized_task(
-        device,
         backend_name,
         contact_friction=None,
         stiffness=(0.8, 1.2),
@@ -242,7 +245,7 @@ def _assert_task_pd_randomization(device, backend_name="mujoco"):
         )
         before_p = env.p_gains.clone()
         before_d = env.d_gains.clone()
-        env._reset_idx(_reset_mask(4, device, [1, 3]))
+        env._reset_idx(_reset_mask(4, env.device, [1, 3]))
         torch.testing.assert_close(
             env.p_gains,
             nominal_p * env.domain_randomizer.episode_scale("p_gains"),
@@ -259,9 +262,8 @@ def _assert_task_pd_randomization(device, backend_name="mujoco"):
         env._backend.close()
 
 
-def _assert_task_link_mass_randomization(device, backend_name="mujoco"):
+def _assert_task_link_mass_randomization(backend_name):
     env = _build_randomized_task(
-        device,
         backend_name,
         contact_friction=None,
         link_mass=(0.8, 1.2),
@@ -278,7 +280,7 @@ def _assert_task_link_mass_randomization(device, backend_name="mujoco"):
         )
         before_mass = env._backend.link_mass.clone()
         before_inertia = env._backend.link_inertia.clone()
-        env._reset_idx(_reset_mask(4, device, [1, 3]))
+        env._reset_idx(_reset_mask(4, env.device, [1, 3]))
         torch.testing.assert_close(env._backend.link_mass, before_mass)
         torch.testing.assert_close(env._backend.link_inertia, before_inertia)
     finally:
@@ -407,16 +409,16 @@ def test_mujoco_cpu_friction_has_predicted_physical_effect():
 
 
 def test_mujoco_cpu_task_randomizes_friction_only_at_startup():
-    _assert_task_startup_friction_randomization("cpu")
+    _assert_task_startup_friction_randomization("mujoco")
 
 
 def test_mujoco_cpu_task_randomizes_pd_gains_in_common_control_path():
-    _assert_task_pd_randomization("cpu")
+    _assert_task_pd_randomization("mujoco")
 
 
 def test_mujoco_cpu_sparse_reset_mask_isolates_task_buffers():
     env = _build_randomized_task(
-        "cpu",
+        "mujoco",
         contact_friction=None,
         reset_mode="reset_to_basic",
     )
@@ -468,7 +470,7 @@ def test_go2trot_sparse_reset_mask_isolates_task_and_gait_buffers():
     cfg.domain_randomization.startup.contact_friction_range = None
     cfg.domain_randomization.startup.link_mass_scale_range = None
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)
-    env = Go2Trot(cfg, "cpu", True, select_backend(cfg, "cpu", "mujoco"))
+    env = Go2Trot(cfg, "cpu", True, select_backend("mujoco"))
     try:
         row = torch.arange(env.num_envs).unsqueeze(1)
         env.dof_pos[:] = row + 10.0
@@ -527,7 +529,7 @@ def test_mujoco_cpu_link_mass_and_inertia_change_acceleration():
 
 
 def test_mujoco_cpu_task_randomizes_link_mass_only_at_startup():
-    _assert_task_link_mass_randomization("cpu")
+    _assert_task_link_mass_randomization("mujoco")
 
 
 @pytest.mark.warp
@@ -553,14 +555,14 @@ def test_mujoco_warp_applies_and_consumes_friction_per_world():
 def test_mujoco_warp_task_randomizes_friction_only_at_startup():
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
-    _assert_task_startup_friction_randomization("cuda:0")
+    _assert_task_startup_friction_randomization("warp")
 
 
 @pytest.mark.warp
 def test_mujoco_warp_task_randomizes_pd_gains_in_common_control_path():
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
-    _assert_task_pd_randomization("cuda:0")
+    _assert_task_pd_randomization("warp")
 
 
 @pytest.mark.warp
@@ -586,7 +588,7 @@ def test_mujoco_warp_link_mass_and_inertia_change_acceleration():
 def test_mujoco_warp_task_randomizes_link_mass_only_at_startup():
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
-    _assert_task_link_mass_randomization("cuda:0")
+    _assert_task_link_mass_randomization("warp")
 
 
 @pytest.mark.vsim
@@ -619,14 +621,13 @@ def test_vsim_applies_and_consumes_friction_per_environment_set():
 @pytest.mark.vsim
 def test_vsim_task_randomizes_friction_only_at_startup():
     vsim_guard()
-    _assert_task_startup_friction_randomization("cuda:0", "vsim")
+    _assert_task_startup_friction_randomization("vsim")
 
 
 @pytest.mark.vsim
 def test_vsim_task_randomizes_pd_gains_without_changing_set_topology():
     vsim_guard()
     env = _build_randomized_task(
-        "cuda:0",
         "vsim",
         contact_friction=None,
         stiffness=(0.8, 1.2),
@@ -671,4 +672,4 @@ def test_vsim_link_mass_and_inertia_change_acceleration():
 @pytest.mark.vsim
 def test_vsim_task_randomizes_link_mass_only_at_startup():
     vsim_guard()
-    _assert_task_link_mass_randomization("cuda:0", "vsim")
+    _assert_task_link_mass_randomization("vsim")

@@ -49,7 +49,7 @@ class Backend:
 
 BACKENDS = (
     Backend("cpu", "mujoco", "cpu"),
-    Backend("warp", "mujoco", "cuda:0"),
+    Backend("warp", "warp", "cuda:0"),
     Backend("vsim", "vsim", "cuda:0"),
 )
 

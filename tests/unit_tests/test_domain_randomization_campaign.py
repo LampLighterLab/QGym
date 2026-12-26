@@ -400,7 +400,7 @@ def _campaign_protocol(*, seeds=None, common_num_envs=256, production_num_envs=4
     return {
         "task": "go2trot",
         "backends": [
-            {"label": "warp", "physics_backend": "mujoco", "device": "cuda:0"},
+            {"label": "warp", "physics_backend": "warp", "device": "cuda:0"},
             {"label": "vsim", "physics_backend": "vsim", "device": "cuda:0"},
             {"label": "cpu", "physics_backend": "mujoco", "device": "cpu"},
         ],

@@ -3,9 +3,9 @@
 Run one backend/seed per process, without overlapping GPU jobs:
 
     uv run --frozen -m scripts.regression_pendulum_training \
-        --backend mujoco --device cuda:0 --output logs/streamlining/warp_seed7
+        --backend warp --output logs/streamlining/warp_seed7
     uv run --frozen -m scripts.regression_pendulum_training \
-        --backend vsim --device cuda:0 --output logs/streamlining/vsim_seed7
+        --backend vsim --output logs/streamlining/vsim_seed7
 
 The default 400-update calibration evaluates checkpoints 0/100/200/400, then
 checks save/load and one additional optimizer update. Add --require-learning
@@ -30,7 +30,11 @@ import torch
 
 from gym.envs.pendulum.pendulum_config import PendulumCfg, PendulumRunnerCfg
 from gym.utils.helpers import class_to_dict, randomize_episode_counters, set_seed
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import (
+    add_backend_arguments,
+    resolve_device,
+    task_registry,
+)
 from learning.modules import Actor, Critic
 from scripts import train
 
@@ -43,8 +47,7 @@ CATCH_VELOCITY = 0.5
 
 def get_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=("mujoco", "vsim"), required=True)
-    parser.add_argument("--device", default="cuda:0")
+    add_backend_arguments(parser, default="warp")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--iterations", type=int, default=400)
     parser.add_argument("--num-envs", type=int, default=512)
@@ -59,6 +62,7 @@ def get_args(argv=None):
     parser.add_argument("--minimum-improvement", type=float, default=0.5)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
+    args.device = resolve_device(args.backend, args.device)
     if (
         min(
             args.iterations,
@@ -393,7 +397,7 @@ def run(args):
         ),
         "source": source_provenance(),
     }
-    if args.backend == "mujoco" and args.device != "cpu":
+    if args.backend == "warp":
         manifest["mujoco_warp_version"] = importlib.metadata.version("mujoco-warp")
     write_json(output / "manifest.json", manifest)
     train_args = train.get_train_args(

@@ -46,7 +46,7 @@ class Backend:
 
 BACKENDS = (
     Backend("mujoco", "mujoco", "cpu"),
-    Backend("mjx", "mujoco", "cuda:0"),
+    Backend("mjx", "warp", "cuda:0"),
     Backend("vsim", "vsim", "cuda:0"),
 )
 DR_MODES = ("off", "on")

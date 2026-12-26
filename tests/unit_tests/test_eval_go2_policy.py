@@ -6,7 +6,6 @@ import pytest
 from scripts.eval_go2_policy import (
     main,
     parse_labeled_path,
-    resolve_evaluation_backend,
     resolve_policy_checkpoints,
 )
 
@@ -34,20 +33,6 @@ def test_checkpoint_selection_reports_missing_iteration(tmp_path):
         resolve_policy_checkpoints(tmp_path, ["100"])
 
 
-@pytest.mark.parametrize(
-    ("public_name", "expected"),
-    [
-        ("mjx", ("mujoco", "cuda:0", "mujoco-cuda:0")),
-        ("mujoco", ("mujoco", "cpu", "mujoco-cpu")),
-        ("vsim", ("vsim", "cuda:0", "vsim")),
-    ],
-)
-def test_public_evaluation_backend_selects_engine_device_and_label(
-    public_name, expected
-):
-    assert resolve_evaluation_backend(public_name) == expected
-
-
 def test_go2trot_evaluation_records_policy_io_by_default(tmp_path, monkeypatch, capsys):
     checkpoint = tmp_path / "model_10.pt"
     checkpoint.touch()
@@ -71,5 +56,5 @@ def test_go2trot_evaluation_records_policy_io_by_default(tmp_path, monkeypatch, 
     command = capsys.readouterr().out
     assert "--task go2trot" in command
     assert "--record_policy_io" in command
-    assert "--eval_backend mujoco --eval_device cuda:0" in command
-    assert "--eval_label mujoco-cuda:0" in command
+    assert "--eval_backend warp --eval_device cuda:0" in command
+    assert "--eval_label warp" in command

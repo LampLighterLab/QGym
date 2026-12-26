@@ -9,7 +9,7 @@ import torch
 
 from gym.envs.go2.go2trot import Go2Trot
 from gym.envs.go2.go2trot_config import Go2TrotCfg, Go2TrotRunnerCfg
-from gym.utils.task_registry import select_backend, task_registry
+from gym.utils.task_registry import resolve_device, select_backend, task_registry
 
 
 def _native_local_velocities(backend, device):
@@ -49,9 +49,10 @@ def _native_local_velocities(backend, device):
 
 
 @pytest.mark.parametrize(
-    "device", ("cpu", pytest.param("cuda:0", marks=pytest.mark.warp, id="warp"))
+    "engine", ("mujoco", pytest.param("warp", marks=pytest.mark.warp))
 )
-def test_go2trot_root_velocity_observations_match_native_body_frame(device):
+def test_go2trot_root_velocity_observations_match_native_body_frame(engine):
+    device = resolve_device(engine)
     if device != "cpu" and not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
 
@@ -70,7 +71,7 @@ def test_go2trot_root_velocity_observations_match_native_body_frame(device):
     # No runner/policy is constructed, so observation noise and normalization
     # cannot obscure the task's physical-to-scaled observation boundary.
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)
-    backend = select_backend(cfg, device, "mujoco")
+    backend = select_backend(engine)
     try:
         env = Go2Trot(cfg, device, True, backend)
         posture = {

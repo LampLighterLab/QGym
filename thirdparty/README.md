@@ -58,7 +58,7 @@ After the tests pass, run normal commands:
 
 ```bash
 uv run --frozen --extra vsim scripts/train.py --task mini_cheetah \
-    --backend vsim --device cuda:0 --num_envs 4096 --headless
+    --backend vsim --num_envs 4096 --headless
 ```
 
 `--frozen` installs the selected locked dependencies without requiring the

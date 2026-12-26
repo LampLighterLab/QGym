@@ -81,8 +81,7 @@ than reactivated with changed semantics.
 ## Backend audit
 
 Q2 has two backend families, but three execution paths that must be checked:
-plain MuJoCo (`mujoco` on CPU), MuJoCo Warp (`mujoco` on CUDA, called `mjx` by
-the evaluation script), and VSim (`vsim`).
+plain MuJoCo (`mujoco`, on the CPU), MuJoCo Warp (`warp`), and VSim (`vsim`).
 
 | Path | What exists underneath | DR implementation |
 | --- | --- | --- |

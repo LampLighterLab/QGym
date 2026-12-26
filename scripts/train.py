@@ -1,15 +1,19 @@
 """Train a task using a supported Q2 physics backend.
 
 Usage:
-    uv run scripts/train.py --task pendulum [--device cpu] [--num_envs 256]
+    uv run scripts/train.py --task pendulum [--backend mujoco] [--num_envs 256]
                             [--max_iterations 200] [--headless]
 
-The selected backend is MuJoCo CPU/Warp or optional VSim.
+Backends: mujoco (CPU), warp (GPU) or the optional vsim (GPU).
 """
 
 import argparse
 
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import (
+    add_backend_arguments,
+    resolve_device,
+    task_registry,
+)
 from gym.utils.helpers import randomize_episode_counters, set_seed
 from gym.utils.logging_and_saving import local_code_save_helper
 from gym.utils.logging_and_saving import wandb_singleton
@@ -20,16 +24,7 @@ def make_train_parser():
     parser.add_argument(
         "--task", type=str, required=True, help="Task name (e.g. pendulum)"
     )
-    parser.add_argument(
-        "--device", type=str, default="cpu", help="Torch device (cpu, cuda:0)"
-    )
-    parser.add_argument(
-        "--backend",
-        type=str,
-        default="mujoco",
-        choices=["mujoco", "vsim"],
-        help="Physics backend (vsim is CUDA-only)",
-    )
+    add_backend_arguments(parser)
     parser.add_argument(
         "--num_envs", type=int, default=None, help="Override num_envs from cfg"
     )
@@ -91,6 +86,7 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         args = get_train_args()
     if (env_cfg is None) != (train_cfg is None):
         raise ValueError("env_cfg and train_cfg must be supplied together")
+    args.device = resolve_device(args.backend, args.device)
 
     # Register tasks (imports the task classes)
     import gym.envs  # noqa: F401 — triggers task registration

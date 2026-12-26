@@ -14,9 +14,9 @@ torque-mapping discrepancy.
 Usage (one backend per invocation — vsim needs its env file, and is a process
 singleton).  Let PF="scripts/pendulum_fidelity.py" and F=logs/fidelity:
 
-    uv run $PF run --backend mujoco --device cpu    --out $F/cpu.npz
-    uv run $PF run --backend mujoco --device cuda:0 --out $F/warp.npz
-    uv run $PF run --backend vsim --out $F/vsim.npz
+    uv run $PF run --backend mujoco --out $F/cpu.npz
+    uv run $PF run --backend warp   --out $F/warp.npz
+    uv run $PF run --backend vsim   --out $F/vsim.npz
 
     uv run $PF compare $F/cpu.npz $F/warp.npz $F/vsim.npz
 
@@ -32,6 +32,8 @@ import os
 
 import numpy as np
 import torch
+
+from gym.utils.task_registry import add_backend_arguments, resolve_device
 
 # ── Physical params (pendulum.urdf, parallel-axis about the joint; theta=0 UP) ──
 I_JOINT = 1.0267  # kg m^2   I_com,yy (0.0267) + m d^2 (d = 1 m)
@@ -134,6 +136,7 @@ def build_env(backend, device, num_envs, t_end):
 
 
 def run(args):
+    args.device = resolve_device(args.backend, args.device)
     env = build_env(args.backend, args.device, args.num_envs, args.t_end)
     ctrl = SwingUpLQR(env.device)
 
@@ -259,8 +262,7 @@ def main():
     r = sub.add_parser(
         "run", help="run the controller in one backend, dump trajectories"
     )
-    r.add_argument("--backend", choices=["mujoco", "vsim"], default="mujoco")
-    r.add_argument("--device", default="cpu")
+    add_backend_arguments(r)
     r.add_argument("--num_envs", type=int, default=1024, help="perfect square")
     r.add_argument("--t_end", type=float, default=10.0)
     r.add_argument("--out", required=True)

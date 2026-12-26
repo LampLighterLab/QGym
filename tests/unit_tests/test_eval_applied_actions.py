@@ -81,8 +81,6 @@ def test_eval_saves_bounded_applied_commands_and_raw_policy_samples(
             "constant-policy",
             "--eval_backend",
             "mujoco",
-            "--eval_device",
-            "cpu",
             "--num_envs",
             "2",
             "--t_end",

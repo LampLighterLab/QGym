@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 from gym.utils.helpers import class_to_dict, set_seed
-from gym.utils.task_registry import task_registry
+from gym.utils.task_registry import BACKENDS, task_registry
 from scripts.benchmark_domain_randomization import (
     cuda_memory_snapshot,
     git_metadata,
@@ -104,7 +104,7 @@ class Workload:
         """
         env = self.env
         set_seed(self.seed)
-        if self.backend_label == "cpu":
+        if self.backend_label == "mujoco":
             for data in self.backend._datas:
                 data.qacc_warmstart.fill(0)
                 data.qfrc_applied.fill(0)
@@ -162,8 +162,6 @@ class Workload:
 
 def build_workload(task, backend_label, num_envs, seed, sets, profile, steps):
     cfg = configure(task, num_envs, seed)
-    device = "cpu" if backend_label == "cpu" else "cuda:0"
-    backend = "vsim" if backend_label == "vsim" else "mujoco"
     context = nullcontext()
     if backend_label == "vsim":
         import vlearn
@@ -176,9 +174,7 @@ def build_workload(task, backend_label, num_envs, seed, sets, profile, steps):
     elif sets != 1:
         raise ValueError("--sets applies only to the VSim topology probe")
     with context:
-        env = task_registry.make_env(
-            task, cfg, device=device, backend=backend, headless=True
-        )
+        env = task_registry.make_env(task, cfg, backend=backend_label, headless=True)
     return Workload(env, backend_label, task, seed, profile, steps)
 
 
@@ -428,7 +424,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--task", choices=("pendulum", "go2trot"), default="go2trot")
-    run.add_argument("--backend", choices=("cpu", "warp", "vsim"), required=True)
+    run.add_argument("--backend", choices=BACKENDS, required=True)
     run.add_argument("--num-envs", type=int, default=4096)
     run.add_argument("--profile", choices=PROFILES, default="task_timeout")
     run.add_argument("--steps", type=int, default=250)

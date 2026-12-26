@@ -11,18 +11,19 @@ from tests.unit_tests.conftest import vsim_guard
 
 from gym.envs.go2.go2trot import Go2Trot
 from gym.envs.go2.go2trot_config import Go2TrotCfg, Go2TrotRunnerCfg
-from gym.utils.task_registry import select_backend, task_registry
+from gym.utils.task_registry import resolve_device, select_backend, task_registry
 
 
 @pytest.fixture(
     params=(
-        pytest.param(("cpu", "mujoco"), id="cpu"),
-        pytest.param(("cuda:0", "mujoco"), marks=pytest.mark.warp, id="warp"),
-        pytest.param(("cuda:0", "vsim"), marks=pytest.mark.vsim, id="vsim"),
+        "mujoco",
+        pytest.param("warp", marks=pytest.mark.warp),
+        pytest.param("vsim", marks=pytest.mark.vsim),
     )
 )
 def task(request):
-    device, engine = request.param
+    engine = request.param
+    device = resolve_device(engine)
     if engine == "vsim":
         vsim_guard()
     if device != "cpu" and not torch.cuda.is_available():
@@ -49,7 +50,7 @@ def task(request):
     cfg.init_state.lin_vel = [0.3, -0.2, 0.1]
     cfg.init_state.ang_vel = [0.6, 0.3, -0.4]
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)
-    backend = select_backend(cfg, device, engine)
+    backend = select_backend(engine)
     # VSim refreshes every native root pose after a masked command. Its float32
     # quaternion readback can move by about 1e-7 even in unselected worlds.
     # Only native root views receive this tolerance; derived caches stay exact.

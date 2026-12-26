@@ -8,12 +8,11 @@ Generate fresh inputs:
 
     mkdir -p logs/mc_fid
     uv run scripts/mini_cheetah_fidelity.py run --probe drop \
-      --backend mujoco --device cpu --out logs/mc_fid/drop_cpu.npz
+      --backend mujoco --out logs/mc_fid/drop_cpu.npz
     uv run scripts/mini_cheetah_fidelity.py run --probe drop \
-      --backend mujoco --device cuda:0 --out logs/mc_fid/drop_warp.npz
+      --backend warp --out logs/mc_fid/drop_warp.npz
     uv run scripts/mini_cheetah_fidelity.py run \
-      --probe drop --backend vsim --device cuda:0 \
-      --out logs/mc_fid/drop_vsim.npz
+      --probe drop --backend vsim --out logs/mc_fid/drop_vsim.npz
 
 Run interactively:
 

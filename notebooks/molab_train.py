@@ -173,7 +173,7 @@ def _(mo):
     )
     max_iterations = mo.ui.number(1, 1_000_000, value=300, label="max_iterations")
     num_envs = mo.ui.number(1, 262_144, value=4096, label="num_envs")
-    device = mo.ui.text(value="cuda:0", label="device")
+    backend = mo.ui.dropdown(["warp", "mujoco"], value="warp", label="backend")
     experiment_name = mo.ui.text(
         value="", label="experiment_name (blank: task default)"
     )
@@ -183,7 +183,7 @@ def _(mo):
 
     mo.vstack(
         [
-            mo.hstack([task, device], widths=[2, 1], gap=1),
+            mo.hstack([task, backend], widths=[2, 1], gap=1),
             mo.hstack([max_iterations, num_envs], widths=[1, 1], gap=1),
             experiment_name,
             resume,
@@ -192,7 +192,7 @@ def _(mo):
         ]
     )
     return (
-        device,
+        backend,
         experiment_name,
         max_iterations,
         num_envs,
@@ -207,7 +207,7 @@ def _(mo):
 def _(
     ENV,
     REPO,
-    device,
+    backend,
     experiment_name,
     max_iterations,
     mo,
@@ -224,7 +224,7 @@ def _(
     mo.stop(not setup_done, mo.md("Run section 1 first."))
 
     _cmd = ["uv", "run", "--frozen", "--extra", "gpu", "--no-dev", "scripts/train.py"]
-    _cmd += ["--task", task.value, "--device", device.value, "--headless"]
+    _cmd += ["--task", task.value, "--backend", backend.value, "--headless"]
     _cmd += ["--num_envs", str(int(num_envs.value))]
     _cmd += ["--max_iterations", str(int(max_iterations.value))]
     if experiment_name.value.strip():
