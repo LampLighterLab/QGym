@@ -2,7 +2,7 @@
 
 Generate the six one-robot artifacts first:
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/eval_domain_randomization_trajectory.py
 
 Then open the report:

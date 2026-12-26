@@ -500,7 +500,7 @@ contain simulator state and every RNG.
 Run or resume it with:
 
 ```bash
-uv run --env-file .env.vsim \
+uv run \
     scripts/run_full_domain_randomization_campaign.py \
     --output logs/dr_full_new [--resume]
 ```

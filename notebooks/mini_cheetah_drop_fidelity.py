@@ -11,7 +11,7 @@ Generate fresh inputs:
       --backend mujoco --device cpu --out logs/mc_fid/drop_cpu.npz
     uv run scripts/mini_cheetah_fidelity.py run --probe drop \
       --backend mujoco --device cuda:0 --out logs/mc_fid/drop_warp.npz
-    uv run --env-file .env.vsim scripts/mini_cheetah_fidelity.py run \
+    uv run scripts/mini_cheetah_fidelity.py run \
       --probe drop --backend vsim --device cuda:0 \
       --out logs/mc_fid/drop_vsim.npz
 

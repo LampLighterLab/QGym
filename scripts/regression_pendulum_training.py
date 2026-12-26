@@ -4,7 +4,7 @@ Run one backend/seed per process, without overlapping GPU jobs:
 
     uv run --frozen -m scripts.regression_pendulum_training \
         --backend mujoco --device cuda:0 --output logs/streamlining/warp_seed7
-    uv run --frozen --env-file .env.vsim -m scripts.regression_pendulum_training \
+    uv run --frozen -m scripts.regression_pendulum_training \
         --backend vsim --device cuda:0 --output logs/streamlining/vsim_seed7
 
 The default 400-update calibration evaluates checkpoints 0/100/200/400, then

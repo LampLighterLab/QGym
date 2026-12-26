@@ -8,7 +8,7 @@ into the environment's action buffers.
 
 Run through the VSim environment so both child processes inherit its license:
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/compare_backend_unapplied_actions.py \
         --checkpoint logs/go2trot/<run>/model_1000.pt
 """

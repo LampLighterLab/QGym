@@ -179,8 +179,7 @@ def select_backend(cfg, device: str, backend: str = "mujoco"):
     """Choose a physics backend. Fail-fast: no silent fallbacks.
 
     backend="mujoco": cuda → MuJocoWarpBackend, otherwise MuJocoCPUBackend.
-    backend="vsim":   VSimBackend (CUDA-only; vlearn must be installed and
-                      the process started with .env.vsim — see that file).
+    backend="vsim":   VSimBackend (CUDA-only; vlearn must be installed).
     """
     if backend == "vsim":
         if not device.startswith("cuda"):

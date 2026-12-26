@@ -43,8 +43,7 @@ Require the final command to print `True`. If it does not, inspect
 fallback.
 
 For VSim, follow `thirdparty/vlearn/README.md` exactly. Install the local wheel
-with `uv sync --locked --extra vsim`; start every process with
-`uv run --env-file .env.vsim ...`; validate using
+with `uv sync --locked --extra vsim`; validate using
 `bash scripts/run_vsim_tests.sh`. Do not print or inspect license contents.
 
 ## Diagnose by boundary

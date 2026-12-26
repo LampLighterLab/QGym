@@ -6,8 +6,8 @@
 #   * DOF samples      (reset_to_basic, identical IC -> cross-backend DOF RMS)
 # Inspect with notebooks/mini_cheetah_ref.py.
 #
-# vsim needs its env file; run this from the repo root. CPU training is the
-# long pole (contact-rich, single-threaded) and runs last.
+# Run this from the repo root. CPU training is the long pole (contact-rich,
+# single-threaded) and runs last.
 #
 # PPO derives its temporal rollout horizon as batch_size / num_envs. Keep the
 # same environment count and batch size on every backend: changing only the GPU
@@ -31,13 +31,11 @@ train() {  # backend device envs experiment
   local device=$2
   local envs=$3
   local experiment=$4
-  local -a runner=(uv run)
   local -a backend_args=()
   if [[ "$backend" == "vsim" ]]; then
-    runner+=(--env-file .env.vsim)
     backend_args=(--backend vsim)
   fi
-  "${runner[@]}" scripts/train.py \
+  uv run scripts/train.py \
     --task mini_cheetah_ref \
     --device "$device" \
     --num_envs "$envs" \
@@ -65,11 +63,7 @@ eval_cell() {
   local num_envs=$6
   local output=$7
   local -a extra=("${@:8}")
-  local -a runner=(uv run)
-  if [[ "$eval_backend" == "vsim" ]]; then
-    runner+=(--env-file .env.vsim)
-  fi
-  "${runner[@]}" scripts/eval_policy.py \
+  uv run scripts/eval_policy.py \
     --task mini_cheetah_ref \
     --ckpt "logs/mini_cheetah_ref_$train_label" \
     --train_label "$train_label" \

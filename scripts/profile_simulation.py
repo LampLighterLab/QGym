@@ -2,8 +2,7 @@
 
 Run once with --tool nsys for a native CUDA timeline, and separately with
 --tool py-spy for a sampled host-stack flamegraph. Nsight requires its system
-installation; py-spy comes from `uv sync --frozen --group profiling`. For VSim,
-launch this module with the usual --env-file .env.vsim process environment.
+installation; py-spy comes from `uv sync --frozen --group profiling`.
 
 Profiling durations are diagnostic, never performance-gate measurements.
 """

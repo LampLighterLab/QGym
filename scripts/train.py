@@ -28,8 +28,7 @@ def make_train_parser():
         type=str,
         default="mujoco",
         choices=["mujoco", "vsim"],
-        help="Physics backend (vsim is CUDA-only; start via "
-        "`uv run --env-file .env.vsim ...`)",
+        help="Physics backend (vsim is CUDA-only)",
     )
     parser.add_argument(
         "--num_envs", type=int, default=None, help="Override num_envs from cfg"

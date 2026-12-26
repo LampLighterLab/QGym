@@ -26,7 +26,7 @@ entry steps that joint.  reset_to_basic gives a deterministic IC identical on
 every backend; contact termination is disabled so trajectories run full length.
 
 Let PF="scripts/mini_cheetah_fidelity.py", F=logs/mc_fid (for vsim, prefix
-`uv run --env-file .env.vsim` and pass `--backend vsim`):
+`uv run` and pass `--backend vsim`):
 
     uv run $PF run --probe drop --backend mujoco --device cpu    --out $F/drop_cpu.npz
     uv run $PF run --probe step --backend mujoco --device cuda:0 --out $F/step_warp.npz

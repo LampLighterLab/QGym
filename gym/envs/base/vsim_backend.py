@@ -1,4 +1,4 @@
-"""VSim (vlearn) backend. Launch with .env.vsim from the repository root.
+"""VSim (vlearn) backend.
 
 Engine conventions:
 - Transforms are [quaternion xyzw, position]; velocities are [angular, linear].
@@ -62,6 +62,26 @@ def _canonical_body_sensor_indices(
     return [
         sensor_native_links.index(link_index) for link_index in canonical_to_native_body
     ]
+
+
+def configure_engine_environment() -> None:
+    """Point the engine at its license and the CUDA GPU before vlearn loads."""
+    engine_dir = os.path.join(GYM_ROOT_DIR, "thirdparty", "vlearn")
+    defaults = {
+        "VL_WORKING_DIRECTORY": engine_dir,
+        "VL_TURBO_ACTIVATE_PATH": os.path.join(engine_dir, "TurboActivate.dat"),
+        "VL_LICENSE_KEY_PATH": os.path.join(engine_dir, "License.key"),
+        # On hybrid-GPU machines the viewer must draw on the GPU that runs CUDA.
+        "__NV_PRIME_RENDER_OFFLOAD": "1",
+        "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+    }
+    for name, value in defaults.items():
+        os.environ.setdefault(name, value)
+    license_key = os.environ["VL_LICENSE_KEY_PATH"]
+    if not os.path.isfile(license_key):
+        raise RuntimeError(
+            f"VSim license key not found at {license_key}. See thirdparty/README.md."
+        )
 
 
 class VSimBackend(SimBackend):
@@ -236,16 +256,8 @@ class VSimBackend(SimBackend):
         return handle
 
     @staticmethod
-    def _require_license_key() -> None:
-        if not os.path.isfile(os.environ.get("VL_LICENSE_KEY_PATH", "")):
-            raise RuntimeError(
-                "VSim license key not found. Launch from the repository root with "
-                "`uv run --frozen --extra vsim --env-file .env.vsim ...`."
-            )
-
-    @staticmethod
     def _ensure_engine_cache() -> None:
-        workdir = os.environ.get("VL_WORKING_DIRECTORY", "thirdparty/vlearn")
+        workdir = os.environ["VL_WORKING_DIRECTORY"]
         os.makedirs(os.path.join(workdir, "cache", "tmp"), exist_ok=True)
         marker = os.path.join(workdir, "cache", "donotremove.txt")
         if not os.path.exists(marker):
@@ -254,7 +266,7 @@ class VSimBackend(SimBackend):
     def setup(self, cfg, num_envs: int, device: str, task=None) -> None:
         if not device.startswith("cuda"):
             raise RuntimeError(f"VSimBackend is CUDA-only, got device={device!r}")
-        self._require_license_key()
+        configure_engine_environment()
         self._randomize_contact_friction = contact_friction_range(cfg) is not None
         self._randomize_link_mass = link_mass_scale_range(cfg) is not None
         self._has_physical_domain_randomization = (

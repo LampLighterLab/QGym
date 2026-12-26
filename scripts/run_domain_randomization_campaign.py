@@ -3,7 +3,7 @@
 The parent process launches every simulator cell in a fresh child process.
 Invoke it with the VSim environment so CUDA/VSim children inherit activation:
 
-    uv run --env-file .env.vsim scripts/run_domain_randomization_campaign.py
+    uv run scripts/run_domain_randomization_campaign.py
 
 Results are incremental and resumable under ``logs/dr_contact_friction_*``.
 """

@@ -2,7 +2,7 @@
 
 Run each set count in a fresh process with the VSim process environment:
 
-    uv run --frozen --env-file .env.vsim -m \
+    uv run --frozen -m \
         scripts.benchmark_vsim_environment_sets --sets 4096 \
         --output logs/vsim_sets/4096.json
 

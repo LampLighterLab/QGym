@@ -6,7 +6,7 @@ small parallel pool while Warp and VSim share one serialized GPU lane. Launch
 the parent with the VSim environment so every child inherits the license and
 loader configuration:
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/run_full_domain_randomization_campaign.py
 
 Interrupted training cells restart from their original seed. Q2 checkpoints

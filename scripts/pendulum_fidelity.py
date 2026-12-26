@@ -16,7 +16,7 @@ singleton).  Let PF="scripts/pendulum_fidelity.py" and F=logs/fidelity:
 
     uv run $PF run --backend mujoco --device cpu    --out $F/cpu.npz
     uv run $PF run --backend mujoco --device cuda:0 --out $F/warp.npz
-    uv run --env-file .env.vsim $PF run --backend vsim --out $F/vsim.npz
+    uv run $PF run --backend vsim --out $F/vsim.npz
 
     uv run $PF compare $F/cpu.npz $F/warp.npz $F/vsim.npz
 

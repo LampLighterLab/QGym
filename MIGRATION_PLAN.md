@@ -214,7 +214,7 @@ This single-seed pilot can expose regressions and justify further work; it
 cannot establish a DR winner or replace the three-seed promotion gate.
 
 ```bash
-uv run --frozen --env-file .env.vsim \
+uv run --frozen \
   scripts/run_full_domain_randomization_campaign.py \
   --output logs/baselines_100hz_20260906 \
   --backends cpu warp vsim --bundles off all --exclude-training cpu:all \

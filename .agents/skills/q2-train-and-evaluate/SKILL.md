@@ -58,7 +58,7 @@ physics failures, not log noise.
 Run VSim only through its process environment:
 
 ```bash
-uv run --env-file .env.vsim scripts/train.py --task TASK --backend vsim --device cuda:0 --headless
+uv run scripts/train.py --task TASK --backend vsim --device cuda:0 --headless
 ```
 
 Use `--disable_wandb` for local discriminators. Otherwise configure credentials

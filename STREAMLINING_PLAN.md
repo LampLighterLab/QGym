@@ -493,8 +493,7 @@ export UV_CACHE_DIR=/tmp/q2-uv-cache
 ```
 
 Set these after dependency installation; offline mode requires a populated
-cache. VSim commands also load `.env.vsim`. Nsight Systems is installed
-separately; `py-spy` is supplied by the `profiling` dependency group.
+cache. Nsight Systems is installed separately; `py-spy` is supplied by the `profiling` dependency group.
 
 ### Training, checkpoints, evaluations, and diagnosis
 
@@ -506,7 +505,7 @@ uv run --frozen -m scripts.regression_pendulum_training \
     --output logs/streamlining/pendulum/warp_seed7 \
     > logs/streamlining/warp_training.log 2>&1
 
-uv run --frozen --env-file .env.vsim -m scripts.regression_pendulum_training \
+uv run --frozen -m scripts.regression_pendulum_training \
     --backend vsim --device cuda:0 \
     --output logs/streamlining/pendulum/vsim_seed7 \
     > logs/streamlining/vsim_training.log 2>&1
@@ -548,11 +547,11 @@ The saved local drivers generated the complete probe matrix and A/A reference
 matrix, one child process per measurement:
 
 ```bash
-uv run --frozen --env-file .env.vsim \
+uv run --frozen \
     python logs/streamlining/run_speed_probes.py \
     > logs/streamlining/speed_probes.log 2>&1
 
-uv run --frozen --env-file .env.vsim \
+uv run --frozen \
     python -m logs.streamlining.run_speed_aa \
     > logs/streamlining/speed_aa.log 2>&1
 ```
@@ -608,14 +607,14 @@ for name in warp vsim vsim_sets; do
         vsim_sets) backend=vsim; sets=4096 ;;
     esac
 
-    uv run --frozen --env-file .env.vsim -m scripts.profile_simulation \
+    uv run --frozen -m scripts.profile_simulation \
         --tool py-spy --rate 200 --backend "$backend" --sets "$sets" \
         --task go2trot --num-envs 4096 --profile task_timeout \
         --steps 250 --warmup 100 \
         --output "logs/streamlining/profiles/${name}_host_200hz" \
         > "logs/streamlining/profiles/${name}_host_200hz.log" 2>&1
 
-    uv run --frozen --env-file .env.vsim -m scripts.profile_simulation \
+    uv run --frozen -m scripts.profile_simulation \
         --tool nsys --backend "$backend" --sets "$sets" \
         --task go2trot --num-envs 4096 --profile task_timeout \
         --steps 250 --warmup 100 \

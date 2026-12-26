@@ -107,8 +107,8 @@ uv run --frozen python -c "import torch, mujoco_warp; print(torch.cuda.is_availa
 
 VSim is optional, CUDA-only, licensed, and machine-local. Follow
 `thirdparty/README.md`, install with `uv sync --frozen --extra vsim`,
-and launch processes with
-`uv run --frozen --extra vsim --env-file .env.vsim ...`. Validate it with
+and launch processes with `uv run --frozen --extra vsim ...`. The backend finds
+the license under `thirdparty/vlearn/` by itself. Validate it with
 `bash scripts/run_vsim_tests.sh`; the default test gate deselects VSim unless
 it is explicitly requested.
 
@@ -245,7 +245,7 @@ Additional evidence by change type:
 
   ```bash
   uv run --frozen python -m scripts.check_speed --full
-  uv run --frozen --extra vsim --env-file .env.vsim \
+  uv run --frozen --extra vsim \
       python -m scripts.check_speed --full --backend vsim
   ```
 

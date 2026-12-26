@@ -40,15 +40,10 @@ if (( EVAL_ENVS != expected_envs )); then
   echo "EVAL_ENVS=$EVAL_ENVS; $expected_envs gives one trial per direction/time pair"
 fi
 
-RUNNER=(uv run)
-if [[ "$BACKEND" == "vsim" ]]; then
-  RUNNER=(uv run --env-file .env.vsim)
-fi
-
 mkdir -p "$OUT_DIR"
 for magnitude in $MAGNITUDES; do
   suffix=${magnitude//./p}
-  "${RUNNER[@]}" scripts/eval_policy.py \
+  uv run scripts/eval_policy.py \
     --task "$TASK" \
     --ckpt "$CHECKPOINT" \
     --train_label "$LABEL" \

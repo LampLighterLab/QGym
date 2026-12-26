@@ -2,7 +2,7 @@
 
 Start or resume the campaign first:
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/run_full_domain_randomization_campaign.py
 
 Then open this report while it is running:

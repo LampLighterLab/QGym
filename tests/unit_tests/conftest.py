@@ -30,8 +30,7 @@ MINI_CHEETAH_SIM_DT = 0.002
 def vsim_guard():
     """Fail clearly when the explicitly requested VSim group cannot run.
 
-    Run via scripts/run_vsim_tests.sh (sets Q2_VSIM_TESTS, LD_LIBRARY_PATH,
-    VL_WORKING_DIRECTORY).
+    Run via scripts/run_vsim_tests.sh, which sets Q2_VSIM_TESTS.
     """
     if os.environ.get("Q2_VSIM_TESTS") != "1":
         pytest.fail(

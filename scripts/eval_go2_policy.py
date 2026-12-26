@@ -12,7 +12,7 @@ Examples:
 
 The default ``--backend mjx`` selects Q2's MuJoCo Warp path on ``cuda:0``.
 Use ``--backend mujoco`` for MuJoCo CPU. For VSim, launch this script through
-``uv run --env-file .env.vsim`` and pass ``--backend vsim``.
+``uv run`` and pass ``--backend vsim``.
 """
 
 import argparse

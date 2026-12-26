@@ -10,7 +10,7 @@ also write a human-readable JSON summary.
         --eval_backend mujoco --eval_device cpu --out logs/rl_eval/cpu__cpu.npz
 
     # cross-engine: a cpu-trained policy evaluated under vsim
-    uv run --env-file .env.vsim scripts/eval_policy.py --ckpt logs/pendulum_cpu \
+    uv run scripts/eval_policy.py --ckpt logs/pendulum_cpu \
         --train_label cpu --eval_backend vsim --out logs/rl_eval/cpu__vsim.npz
 """
 

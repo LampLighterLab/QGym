@@ -7,7 +7,7 @@ friction grid for every backend: each of the ten Go2 command cases receives
 ten evenly spaced coefficients.  This separates backend differences from RNG
 differences.
 
-    uv run --env-file .env.vsim scripts/validate_domain_randomization.py
+    uv run scripts/validate_domain_randomization.py
 """
 
 import argparse

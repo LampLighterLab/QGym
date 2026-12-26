@@ -34,17 +34,12 @@ if (( EVAL_ENVS % 9 != 0 )); then
   exit 2
 fi
 
-RUNNER=(uv run)
-if [[ "$BACKEND" == "vsim" ]]; then
-  RUNNER=(uv run --env-file .env.vsim)
-fi
-
 mkdir -p "$OUT_DIR"
 
 evaluate() {
   local mode=$1
   local suffix=$2
-  "${RUNNER[@]}" scripts/eval_policy.py \
+  uv run scripts/eval_policy.py \
     --task "$TASK" \
     --ckpt "$CHECKPOINT" \
     --train_label "$LABEL" \

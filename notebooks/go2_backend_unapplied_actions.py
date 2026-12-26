@@ -2,7 +2,7 @@
 
 Generate the paired artifacts first:
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/compare_backend_unapplied_actions.py \
         --checkpoint logs/go2trot_vsim_transfer_20260829/\
 Aug29_22-29-40_/model_1000.pt \

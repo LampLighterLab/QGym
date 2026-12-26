@@ -6,7 +6,7 @@ Warp, and VSim, each at nominal friction and at one fixed representative DR
 realization.  The fixed realization is necessary for a one-robot trajectory:
 sampling a random coefficient would confound the comparison.
 
-    uv run --env-file .env.vsim \
+    uv run \
         scripts/eval_domain_randomization_trajectory.py
 """
 

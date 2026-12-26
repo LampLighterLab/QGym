@@ -119,7 +119,7 @@ files that cannot be committed to this repository.
 Place these files under `thirdparty/vlearn/` as described in
 [`thirdparty/README.md`](thirdparty/README.md):
 
-- `vlearn-0.3.14+cu130-cp311-cp311-linux_x86_64.whl`
+- `vlearn-0.3.15+cu130-cp311-cp311-linux_x86_64.whl`
 - `License.key`
 - `TurboActivate.dat`
 
@@ -156,11 +156,11 @@ license and backend integration:
 bash scripts/run_vsim_tests.sh
 ```
 
-After the tests pass, run VSim commands from the repository root with
-`.env.vsim`:
+After the tests pass, select VSim with `--backend vsim`. The backend finds the
+license and activation files under `thirdparty/vlearn/` by itself:
 
 ```bash
-uv run --frozen --extra vsim --env-file .env.vsim scripts/train.py --task mini_cheetah \
+uv run --frozen --extra vsim scripts/train.py --task mini_cheetah \
     --backend vsim --device cuda:0 --num_envs 4096 --headless
 ```
 
@@ -310,7 +310,7 @@ uv run --frozen scripts/eval_go2_policy.py \
 The evaluator defaults to `--backend mjx`, which is the public shorthand here
 for Q2's MuJoCo Warp backend on `cuda:0` (it does not invoke the separate
 Google DeepMind MJX package). Use `--backend mujoco` for MuJoCo CPU, or launch
-with `uv run --frozen --extra vsim --env-file .env.vsim ... --backend vsim` for VSim on `cuda:0`.
+with `uv run --frozen --extra vsim ... --backend vsim` for VSim on `cuda:0`.
 The GPU default requires the `gpu` extra described above.
 
 Go2Trot bounds each full desired joint position (default offset, gait reference,
@@ -357,11 +357,11 @@ and physics to **100 Hz** and varies set sharing while keeping physical DR
 disabled and all physical parameters nominal:
 
 ```bash
-uv run --frozen --env-file .env.vsim -m scripts.benchmark_vsim_environment_sets \
+uv run --frozen -m scripts.benchmark_vsim_environment_sets \
     --num-envs 4096 --sets 1 --output logs/vsim_sets/one_set.json
-uv run --frozen --env-file .env.vsim -m scripts.benchmark_vsim_environment_sets \
+uv run --frozen -m scripts.benchmark_vsim_environment_sets \
     --num-envs 4096 --sets 64 --output logs/vsim_sets/64_sets.json
-uv run --frozen --env-file .env.vsim -m scripts.benchmark_vsim_environment_sets \
+uv run --frozen -m scripts.benchmark_vsim_environment_sets \
     --num-envs 4096 --sets 4096 --output logs/vsim_sets/per_env_sets.json
 ```
 
@@ -442,7 +442,7 @@ state evidence. Run each cell in a fresh process with no competing GPU jobs:
 uv run --frozen -m scripts.benchmark_simulation run --backend warp \
     --task go2trot --num-envs 4096 --profile task_timeout \
     --output logs/streamlining/speed/warp.json
-uv run --frozen --extra vsim --env-file .env.vsim -m scripts.benchmark_simulation run \
+uv run --frozen --extra vsim -m scripts.benchmark_simulation run \
     --backend vsim --task go2trot --num-envs 4096 --sets 1 \
     --profile task_timeout --output logs/streamlining/speed/vsim.json
 ```
@@ -459,10 +459,10 @@ Capture Python/native host stacks and native CUDA work in separate runs:
 
 ```bash
 uv sync --frozen --extra vsim --group profiling
-uv run --frozen --extra vsim --env-file .env.vsim -m scripts.profile_simulation \
+uv run --frozen --extra vsim -m scripts.profile_simulation \
     --tool py-spy --backend vsim --profile task_timeout \
     --output logs/streamlining/profiles/vsim_host
-uv run --frozen --extra vsim --env-file .env.vsim -m scripts.profile_simulation \
+uv run --frozen --extra vsim -m scripts.profile_simulation \
     --tool nsys --backend vsim --profile task_timeout \
     --output logs/streamlining/profiles/vsim_cuda
 ```
@@ -481,7 +481,7 @@ fresh-runner checkpoint restoration and one additional update:
 ```bash
 uv run --frozen -m scripts.regression_pendulum_training --backend mujoco \
     --device cuda:0 --output logs/streamlining/pendulum/warp_seed7
-uv run --frozen --extra vsim --env-file .env.vsim -m scripts.regression_pendulum_training \
+uv run --frozen --extra vsim -m scripts.regression_pendulum_training \
     --backend vsim --device cuda:0 --output logs/streamlining/pendulum/vsim_seed7
 ```
 
@@ -494,7 +494,7 @@ All three frequencies are explicitly 100 Hz.
 For a reduced 100 Hz restart after the backend frame/reset corrections:
 
 ```bash
-uv run --frozen --env-file .env.vsim \
+uv run --frozen \
     scripts/run_full_domain_randomization_campaign.py \
     --output logs/baselines_100hz_20260906 \
     --backends cpu warp vsim --bundles off all --exclude-training cpu:all \
@@ -517,7 +517,7 @@ nominal, in-range, and stress domains. This is a multi-day run on the current
 workstation.
 
 ```bash
-uv run --frozen --extra vsim --env-file .env.vsim \
+uv run --frozen --extra vsim \
     scripts/run_full_domain_randomization_campaign.py \
     --output logs/dr_full_fresh
 ```

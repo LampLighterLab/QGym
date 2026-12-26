@@ -262,9 +262,8 @@ def _(campaign_paths, mo):
     def _play_command(run_path, backend, device, headless=False):
         if run_path is None:
             return "# checkpoint not found"
-        _prefix = "uv run --env-file .env.vsim" if backend == "vsim" else "uv run"
         _parts = [
-            _prefix,
+            "uv run",
             "scripts/play.py",
             "--task mini_cheetah_ref",
             f"--backend {backend}",

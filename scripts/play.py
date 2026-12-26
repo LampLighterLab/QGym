@@ -53,8 +53,7 @@ def get_play_args(argv=None):
         type=str,
         default="mujoco",
         choices=["mujoco", "vsim"],
-        help="Physics backend (vsim is CUDA-only; start via "
-        "`uv run --env-file .env.vsim ...`)",
+        help="Physics backend (vsim is CUDA-only)",
     )
     parser.add_argument(
         "--viewer_ui",
