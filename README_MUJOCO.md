@@ -557,6 +557,7 @@ uv run scripts/train.py [OPTIONS]
   --load_run TEXT     Run directory below the selected experiment
   --checkpoint INT    Checkpoint iteration (default: latest)
   --original_cfg      Load environment and runner configs from the selected run
+  --graph_capture     Replay recorded MuJoCo Warp physics (faster; CUDA only)
   --headless          Disable GUI viewer
   --disable_wandb     Disable Weights & Biases logging (default: on)
 ```
@@ -641,7 +642,8 @@ class MyGo2Cfg(Go2Cfg):
 
 The supported settings are `njmax` (Warp constraint-row capacity per world),
 `ccd_iterations` (collision-detection iterations), `disableflags` (MuJoCo's
-disable-bit mask), and `solref` (contact solver reference for all geometries).
+disable-bit mask), `solref` (contact solver reference for all geometries), and
+`graph_capture` (Warp only; see [Faster Warp stepping](#faster-warp-stepping)).
 Robot-specific defaults preserve each task's contact tuning. Simulation timing
 still comes from `control.desired_sim_frequency`, not this section. VSim does
 not consume these MuJoCo settings.
@@ -837,6 +839,23 @@ Use `--device cuda:0` for GPU-accelerated vectorized physics.
 Typically 10-15x faster than CPU for large `--num_envs` (4096+).
 
 The GUI viewer is not available with the Warp backend. Use `--headless`.
+
+#### Faster Warp stepping
+
+By default, every Warp physics step launches a few hundred GPU kernels from
+Python and waits on the GPU after each solver iteration. With `--graph_capture`,
+or `cfg.mujoco.graph_capture = True`, the backend records that work once during
+setup and replays it:
+
+```bash
+uv run --frozen scripts/train.py --task go2trot --device cuda:0 --headless \
+    --graph_capture
+```
+
+The physics is the same, but GPU contact solving is not bitwise repeatable in
+either mode, so two runs with one seed still diverge. Recording needs CUDA 12.4
+or newer and fails during setup if it is unsupported. MuJoCo CPU ignores the
+setting, and VSim records its own graphs by default.
 
 ## Project Structure
 

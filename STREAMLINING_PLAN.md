@@ -451,6 +451,8 @@ percentages. Physics remains at 100 Hz in every capture.
    conditional loop synchronizes with the host outside capture; GPU kernel
    intervals occupy only about 12% of the captured wall window. Both stepping
    and resets incur this path. Preserve reset/state/parity contracts.
+   *Implemented 2026-12-26 as the opt-in `cfg.mujoco.graph_capture`; see the
+   training comparison in `MIGRATION_PLAN.md`.*
 2. Cache immutable Go2 command choices on the device. Constructing the tensor
    twice per step introduces stream synchronization. The large host-stack share
    includes waiting for physics, so it is not a predicted speedup percentage.

@@ -86,6 +86,46 @@ are too short to rank final policies; a full-length comparison is still needed.
 The 100-step burn-in, collected without resets, now carries more weight: 9% of
 the samples after 60 updates instead of 2%.
 
+## MuJoCo Warp graph capture (2026-12-26)
+
+`cfg.mujoco.graph_capture`, or `train.py --graph_capture`, records the Warp
+physics step and the reset forward pass as CUDA graphs and replays them. It is
+off by default. Eager stepping spends most of its time launching about 200
+kernels per step from Python and waiting on the GPU after each solver
+iteration; the reset forward pass repeats this every control step. VSim issues
+its GPU work from native code: turning its own graphs off changed a Go2Trot
+control step only from 4.28 to 4.35 ms, against 3.1 to 17.9 ms for Warp.
+
+Restarted from one state before every step, replayed and eager backends differ
+by no more than two eager backends do, through contact and resets. The complete
+Warp test group also passed with capture forced on.
+
+Six full Go2Trot runs compared training (Warp, 4,096 environments, 16-step
+rollouts, 550 updates, default task). Reward is the mean of the last 50
+updates. Final policies were evaluated eagerly for 5 s on ten fixed commands,
+400 environments each.
+
+| | Eager, seeds 1/2/3 | Captured, seeds 1/2/3 |
+| --- | --- | --- |
+| Total reward | 5.27 / 5.29 / 5.72 | 5.29 / 5.33 / 5.77 |
+| Survival | 96% / 100% / 99% | 99% / 94% / 97% |
+| Forward velocity RMSE (m/s) | 0.20 / 0.20 / 0.18 | 0.18 / 0.18 / 0.19 |
+| Yaw rate RMSE (rad/s) | 0.48 / 0.45 / 0.39 | 0.48 / 0.47 / 0.40 |
+
+Differences between modes stay within the spread between seeds. Timed alone,
+seed 1 took 240 s eagerly and 110 s captured: 0.437 against 0.201 s per update,
+with collection falling from 0.338 to 0.103 s and optimization unchanged at
+0.098 s. Seeds 2 and 3 ran four at a time and provide no timing evidence. One
+worker peaked at 1.8 GiB RAM and four at 7.1 GiB, without swap, inside the
+shared 40 GiB limit. Evidence is in `logs/warp_graph_capture_20261226/`.
+
+Open: other tasks, driver versions, and multi-GPU use are untested, and the
+default is still eager. **Separately, none of these policies trots reliably.**
+Only 7-15% of evaluated environments per policy are classified as trotting, and
+`trot_support` earns 0.02-0.07 of a possible 0.625, in both modes. These are the
+first full-length runs since the reward corrections above; whether those
+corrections caused it is not established.
+
 ## Streamlining regression calibration
 
 The 100 Hz regression push is tracked in `STREAMLINING_PLAN.md`; the behavior
