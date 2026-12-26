@@ -262,6 +262,12 @@ class VSimBackend(SimBackend):
     def setup(self, cfg, num_envs: int, device: str, task=None) -> None:
         if not device.startswith("cuda"):
             raise RuntimeError(f"VSimBackend is CUDA-only, got device={device!r}")
+        # The engine reports a missing key as "License validation failed".
+        if not os.path.isfile(os.environ.get("VL_LICENSE_KEY_PATH", "")):
+            raise RuntimeError(
+                "VSim license key not found. Launch from the repository root with "
+                "`uv run --frozen --extra vsim --env-file .env.vsim ...`."
+            )
         self._randomize_contact_friction = contact_friction_range(cfg) is not None
         self._randomize_link_mass = link_mass_scale_range(cfg) is not None
         self._has_physical_domain_randomization = (
