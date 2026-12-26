@@ -1,29 +1,14 @@
-"""vsim (vlearn) backend — CUDA-only batched physics engine.
+"""VSim (vlearn) backend. Launch with .env.vsim from the repository root.
 
-Native conventions (covered by backend frame, reset and contact tests):
-- Quaternions scalar-last [x,y,z,w] like the task layer; transform buffers
-  are [qx,qy,qz,qw, px,py,pz] (quaternion FIRST) — reorder only, no swizzle.
-- Velocity buffers are [ang(3), lin(3)] (measured; the vendor stub is
-  misleading).  Constants VEL_ANG / VEL_LIN below are the only place this
-  knowledge lives. Native and public linear velocities are at link centers
-  of mass. Public positions use the same point, with model/link orientation
-  axes. Root setters require a MODEL pose but a COM velocity.
-- Contact forces come from per-link `flags="contact"` force sensors injected
-  by vsim_asset. Request LOCAL buffers [force(3), torque(3)] explicitly, then
-  rotate from link axes to task world axes (+z sums to m·g at rest).
-- Motors are injected gear=1.0 per movable joint → set_motor_forces takes
-  raw Nm. Torques arrive in canonical DOF order; `MotorDef.dof_index` maps
-  them to native motor order.
-- World is Z-up (create_gym up_axis); the default plane is Y-up and must be
-  rotated. Plane tasks assign one explicit material to the robot and terrain
-  so the task friction/restitution config is not replaced by engine defaults.
-- create_gym/delete_gym is a process singleton; create→delete→create works,
-  so close() must be called between backends in one process.
-- All assembled tensors are refreshed in step()/resets, never in getters
-  (SimBackend contract; see MuJocoWarpBackend for the scar this encodes).
-
-Runtime env: LD_LIBRARY_PATH=<site-packages>/vlearn/lib and
-VL_WORKING_DIRECTORY=<dir with License.key> (see scripts/run_vsim_tests.sh).
+Engine conventions:
+- Transforms are [quaternion xyzw, position]; velocities are [angular, linear].
+- Root setters take a MODEL pose but a COM velocity. COM transforms use
+  principal-inertia axes, so public orientations come from MODEL transforms.
+- LOCAL force sensors report [force, torque] in link axes.
+- Commands bind contiguous buffers by address: never pass views or reallocate.
+- Property masks select environment sets, so physical randomization uses one
+  environment per set.
+- Planes are Y-up. The engine is a process singleton: close() before the next.
 """
 
 import os
@@ -44,10 +29,10 @@ from gym import GYM_ROOT_DIR
 
 import numpy as np
 
-# Spatial-vector slot layout (spike-verified): angular first, linear second.
 VEL_ANG = slice(0, 3)
 VEL_LIN = slice(3, 6)
 UNLIMITED = 1.0e6
+NATIVE_ROOT_LINK = 0
 
 
 def _motor_sources(
@@ -80,10 +65,8 @@ def _canonical_body_sensor_indices(
 
 
 class VSimBackend(SimBackend):
-    """SimBackend backed by the vlearn batched GPU engine."""
-
     def __init__(self) -> None:
-        self._v = None  # vlearn module
+        self._v = None
         self._gym = None
         self._device: str = "cuda:0"
         self._num_envs: int = 0
@@ -100,7 +83,7 @@ class VSimBackend(SimBackend):
         self._termination_contact_indices = None
         self._pending_camera = None
         self._render_initialized = False
-        self._render_hooks = []  # each called with the render, per frame
+        self._render_hooks = []
         self._window_closed = False
         self._randomize_contact_friction = False
         self._randomize_link_mass = False
@@ -112,8 +95,6 @@ class VSimBackend(SimBackend):
         self._link_inertia_t = None
         self._nominal_link_mass = None
         self._nominal_link_inertia = None
-
-    # ── Metadata ──────────────────────────────────────────────────────────
 
     @property
     def device(self) -> str:
@@ -145,8 +126,6 @@ class VSimBackend(SimBackend):
     @property
     def termination_contact_indices(self) -> torch.Tensor:
         return self._termination_contact_indices
-
-    # ── State tensors (plain returns; refreshed by step/resets) ──────────
 
     @property
     def dof_state(self) -> torch.Tensor:
@@ -235,7 +214,6 @@ class VSimBackend(SimBackend):
             model_def.rest_offset = float(rest_offset)
 
     def _create_contact_material(self, env_def, art_def_h, art_def, cfg):
-        """Create one explicit material shared by the robot and terrain."""
         knobs = getattr(cfg, "vsim_attributes", None)
         stiffness = getattr(knobs, "contact_stiffness", None)
         terrain = getattr(cfg, "terrain", None)
@@ -257,17 +235,26 @@ class VSimBackend(SimBackend):
             )
         return handle
 
-    # ── World building ────────────────────────────────────────────────────
-
-    def setup(self, cfg, num_envs: int, device: str, task=None) -> None:
-        if not device.startswith("cuda"):
-            raise RuntimeError(f"VSimBackend is CUDA-only, got device={device!r}")
-        # The engine reports a missing key as "License validation failed".
+    @staticmethod
+    def _require_license_key() -> None:
         if not os.path.isfile(os.environ.get("VL_LICENSE_KEY_PATH", "")):
             raise RuntimeError(
                 "VSim license key not found. Launch from the repository root with "
                 "`uv run --frozen --extra vsim --env-file .env.vsim ...`."
             )
+
+    @staticmethod
+    def _ensure_engine_cache() -> None:
+        workdir = os.environ.get("VL_WORKING_DIRECTORY", "thirdparty/vlearn")
+        os.makedirs(os.path.join(workdir, "cache", "tmp"), exist_ok=True)
+        marker = os.path.join(workdir, "cache", "donotremove.txt")
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+
+    def setup(self, cfg, num_envs: int, device: str, task=None) -> None:
+        if not device.startswith("cuda"):
+            raise RuntimeError(f"VSimBackend is CUDA-only, got device={device!r}")
+        self._require_license_key()
         self._randomize_contact_friction = contact_friction_range(cfg) is not None
         self._randomize_link_mass = link_mass_scale_range(cfg) is not None
         self._has_physical_domain_randomization = (
@@ -284,13 +271,7 @@ class VSimBackend(SimBackend):
         )
         headless = task.headless if task is not None else True
 
-        # Self-heal the engine's cache structure (vsim::Path::findCachePath
-        # requires a cache/ dir with its marker file under the working dir).
-        workdir = os.environ.get("VL_WORKING_DIRECTORY", "thirdparty/vlearn")
-        os.makedirs(os.path.join(workdir, "cache", "tmp"), exist_ok=True)
-        marker = os.path.join(workdir, "cache", "donotremove.txt")
-        if not os.path.exists(marker):
-            open(marker, "w").close()
+        self._ensure_engine_cache()
 
         knobs = getattr(cfg, "vsim_attributes", None)
         pairs_pe = getattr(knobs, "max_contact_pairs_per_env", 64)
@@ -323,8 +304,6 @@ class VSimBackend(SimBackend):
         env_def = self._gym.get_environment_def(env_def_h)
         env_def.import_definitions(vsim_path, fixed, merge_fixed_joints=False)
 
-        # Articulation-def name: robot XML name for some assets, root link
-        # name for others (both observed) — try both, fail loudly otherwise.
         xroot = ET.parse(vsim_path).getroot()
         art_def = None
         for name in (xroot.get("name"), xroot.find("link").get("name")):
@@ -384,7 +363,7 @@ class VSimBackend(SimBackend):
             [1] * num_envs if self._has_physical_domain_randomization else [num_envs]
         )
         self._grp = self._gym.create_environment_group(env_def_h, environment_set_sizes)
-        # Articulation instance (sensor handles live on it, valid post-group)
+        # Only valid once the environment group exists.
         self._art_instance = env_def.get_articulation(self._art_h)
 
         if has_plane and not use_local_plane:
@@ -406,7 +385,6 @@ class VSimBackend(SimBackend):
             gravity = [0.0, 0.0, 0.0]
         self._gym.set_gravity(v.Vec3(*gravity))
 
-        # Native engine metadata and stable task-facing layout.
         self._native_dof_names = art_def.get_joint_dof_def_names()
         self._native_body_names = art_def.get_link_def_names()
         self._robot_layout = RobotLayout.from_cfg(cfg)
@@ -442,8 +420,7 @@ class VSimBackend(SimBackend):
             dtype=torch.float,
             device=device,
         )
-        # Kinematic root commands select native link 0, not canonical body 0.
-        self._root_body_index = canonical_to_native_body.index(0)
+        self._root_body_index = canonical_to_native_body.index(NATIVE_ROOT_LINK)
         nominal_mass_native = torch.tensor(
             [art_def.get_link_def(i).mass for i in range(self._num_native_bodies)],
             dtype=torch.float,
@@ -481,8 +458,6 @@ class VSimBackend(SimBackend):
         motor_native_dofs = [
             art_def.get_motor_def(i).dof_index for i in range(n_motors)
         ]
-        # Motor i is driven by its documented native DOF, converted to the
-        # canonical task-facing torque slot.
         self._motor_src = torch.tensor(
             _motor_sources(native_to_canonical_dof, motor_native_dofs),
             dtype=torch.long,
@@ -515,14 +490,12 @@ class VSimBackend(SimBackend):
             self._apply_camera()
 
     def _allocate_tensors_and_commands(self) -> None:
-        """All buffers allocated once (graph captures need stable addresses)."""
         v, grp, gym = self._v, self._grp, self._gym
         N, nd = self._num_envs, self._num_dof
         L = self._num_bodies
         native_L = self._num_native_bodies
         dev = self._device
 
-        # Contract tensors
         self._dof_state_t = torch.zeros(N, nd, 2, device=dev)
         self._dof_pos_view = self._dof_state_t[..., 0]
         self._dof_vel_view = self._dof_state_t[..., 1]
@@ -540,9 +513,6 @@ class VSimBackend(SimBackend):
                 raise RuntimeError(
                     "contact-friction randomization requires a VSim rigid material"
                 )
-            # Material-property masks select environment sets.  Setup uses one
-            # environment per set whenever this axis is enabled, so set and
-            # flattened environment indices coincide.
             self._property_mask = torch.zeros(N, dtype=torch.bool, device=dev)
             self._static_friction = self._contact_friction_t.clone()
             self._dynamic_friction = self._contact_friction_t.clone()
@@ -561,8 +531,6 @@ class VSimBackend(SimBackend):
             self._friction_set_arr = gym.create_gpu_array([static_cmd, dynamic_cmd])
 
         if self._randomize_link_mass:
-            # Link-property masks select environment sets. Physical DR setup
-            # uses one environment per set, so set and environment IDs match.
             self._link_property_mask = torch.zeros(N, dtype=torch.bool, device=dev)
             self._link_mass_native = self._nominal_link_mass_native.repeat(N, 1)
             self._link_inertia_native = self._nominal_link_inertia_native.repeat(
@@ -584,7 +552,6 @@ class VSimBackend(SimBackend):
             )
             self._link_property_set_arr = gym.create_gpu_array([mass_cmd, inertia_cmd])
 
-        # GET command buffers (contiguous; wrap_gpu_buffer rejects views)
         self._jp_get = torch.zeros(N, nd, device=dev)
         self._jv_get = torch.zeros(N, nd, device=dev)
         self._link_com_tf = torch.zeros(N, native_L, 7, device=dev)
@@ -602,15 +569,11 @@ class VSimBackend(SimBackend):
         self._aks_get_arr = gym.create_gpu_array([aks_get])
 
         self._link_tf = torch.zeros(N, native_L, 7, device=dev)
-        # COM transforms carry principal-inertia axes. Keep MODEL orientations
-        # for public quaternions and link-attached contact sensor forces.
         lt = grp.create_link_transform_command(
             v.wrap_gpu_buffer(self._link_tf), self._art_h, (0, native_L)
         )
         self._lt_arr = gym.create_gpu_array([lt])
 
-        # Per-link contact force sensors: one big buffer, slice per sensor.
-        # Sensor order is independent of native link and canonical body order.
         art = self._art_instance
         self._sensor_big = torch.zeros(self._num_sensors, N, 6, device=dev)
         cmds = []
@@ -624,12 +587,10 @@ class VSimBackend(SimBackend):
             )
         self._fs_arr = gym.create_gpu_array(cmds)
 
-        # SET commands (masked; persistent mask buffer)
         self._mask = torch.zeros(N, dtype=torch.bool, device=dev)
         self._jp_set = torch.zeros(N, nd, device=dev)
         self._jv_set = torch.zeros(N, nd, device=dev)
         if not self._has_free_joint:
-            # Fixed base: joints are committed directly.
             jp_set_cmd = grp.create_joint_state_command(
                 v.wrap_gpu_buffer(self._jp_set),
                 self._art_h,
@@ -645,7 +606,6 @@ class VSimBackend(SimBackend):
             self._jp_set_arr = gym.create_gpu_array([jp_set_cmd])
             self._jv_set_arr = gym.create_gpu_array([jv_set_cmd])
         else:
-            # Floating base: one kinematic-state command carries root + joints.
             self._root_tf_set = torch.zeros(N, 1, 7, device=dev)
             self._root_vel_set = torch.zeros(N, 1, 6, device=dev)
             aks_set = grp.create_articulation_kinematic_state_command(
@@ -660,7 +620,6 @@ class VSimBackend(SimBackend):
             )
             self._aks_set_arr = gym.create_gpu_array([aks_set])
 
-        # Motor buffer
         self._motor_buf = torch.zeros(N, len(self._motor_src), device=dev)
         mot = grp.create_motor_control_command(
             v.wrap_gpu_buffer(self._motor_buf),
@@ -679,8 +638,6 @@ class VSimBackend(SimBackend):
             task._process_dof_props(self._make_dof_props(xroot, cfg), env_id=0)
 
     def _make_dof_props(self, root, cfg) -> dict:
-        """lower/upper from the .vsim XML (lower>upper == unlimited),
-        effort/velocity re-parsed from the source URDF."""
         limits = {}
         for j in root.findall("joint"):
             if j.get("type") == "fixed":
@@ -704,8 +661,6 @@ class VSimBackend(SimBackend):
                 effort[i], velocity[i] = urdf_ev[name]
         return {"lower": lower, "upper": upper, "velocity": velocity, "effort": effort}
 
-    # ── Per-step ──────────────────────────────────────────────────────────
-
     def step(self, torques: torch.Tensor) -> None:
         self._motor_buf.copy_(torques[:, self._motor_src])
         self._gym.set_motor_forces(self._motor_arr)
@@ -721,7 +676,6 @@ class VSimBackend(SimBackend):
         self._sync_assembled_states()
 
     def _sync_assembled_states(self) -> None:
-        """Refresh contract tensors in place (all tensors live after step)."""
         self._dof_pos_view.copy_(
             self._jp_get.index_select(1, self._canonical_to_native_dof)
         )
@@ -738,21 +692,9 @@ class VSimBackend(SimBackend):
         rbs[..., 7:10] = link_vel[..., VEL_LIN]
         rbs[..., 10:13] = link_vel[..., VEL_ANG]
         self._root_states_t.copy_(rbs[:, self._root_body_index])
-        # LOCAL sensor buffers are [force, torque] in the attached link frame.
-        # Rotate into task world axes; ENVIRONMENT must not receive this same
-        # link rotation. The standing Go2 test checks all four yaw quadrants.
         sensor_forces = self._sensor_big.index_select(0, self._canonical_body_to_sensor)
         force_local = sensor_forces[:, :, 0:3].permute(1, 0, 2)
-        q_xyz = link_quat[..., 0:3]
-        twice_cross = 2.0 * torch.cross(q_xyz, force_local, dim=-1)
-        force_world = (
-            force_local
-            + link_quat[..., 3:4] * twice_cross
-            + torch.cross(q_xyz, twice_cross, dim=-1)
-        )
-        self._contact_forces_t.copy_(force_world)
-
-    # ── Resets (write-then-commit; task wrote desired values into views) ──
+        self._contact_forces_t.copy_(quat_apply(link_quat, force_local))
 
     def _commit_state(self, reset_mask: torch.Tensor) -> None:
         self._mask.copy_(reset_mask)
@@ -765,8 +707,6 @@ class VSimBackend(SimBackend):
         if self._has_free_joint:
             rs = self._root_states_t
             self._root_tf_set[:, 0, 0:4] = rs[:, 3:7]
-            # VSim documents transform_type as getter-only. Setters take a MODEL
-            # pose, while velocity is already at the COM.
             com_offset_world = quat_apply(rs[:, 3:7], self._root_com_offset)
             self._root_tf_set[:, 0, 4:7] = rs[:, 0:3] - com_offset_world
             self._root_vel_set[:, 0, VEL_ANG] = rs[:, 10:13]
@@ -787,16 +727,8 @@ class VSimBackend(SimBackend):
             torch.ones(self._num_envs, dtype=torch.bool, device=self._device)
         )
 
-    # ── Rendering / lifecycle ─────────────────────────────────────────────
-
     def add_render_hook(self, fn) -> None:
-        """Register a callable(render) invoked once per rendered frame."""
         self._render_hooks.append(fn)
-
-    # ── Debug line drawing ────────────────────────────────────────────────
-    # vsim has no arrow/capsule debug geoms — only polylines — so callers
-    # build shapes from point lists.  Engine types (Vec3, UserLine) stay
-    # inside the backend; callers pass plain (x, y, z) tuples.
 
     def create_debug_line(self, points, color=(1.0, 1.0, 1.0), width: float = 2.0):
         v, r = self._v, self._gym.get_render()
@@ -813,34 +745,24 @@ class VSimBackend(SimBackend):
 
     @property
     def escape_key(self):
-        """UserKey.Escape — lets interfaces poll specials without importing
-        vlearn themselves (see VsimKeyboardInterface)."""
         return self._v.UserKey.Escape
 
     @property
     def window_closed(self) -> bool:
-        """True once the user closes the viewer window (render() reports it)."""
         return self._window_closed
 
     def render(self, sync_frame_time: bool = True) -> None:
         r = self._gym.get_render()
         if not self._render_initialized:
-            # Vendor demos do this before their loops; the viewer starts
-            # paused otherwise.  capped_step syncs sim rate to the display.
             r.capped_step = bool(sync_frame_time)
             r.set_paused(False)
             self._render_initialized = True
-        # Per-frame hooks (vlearn input is polled, not event-driven — see
-        # VsimKeyboardInterface; the command visualiser also redraws here).
-        # They run before render() so a change lands on the same frame.
         for hook in self._render_hooks:
             hook(r)
         self._window_closed = bool(r.render())
 
     def set_camera(self, position, lookat) -> None:
-        """Stash-and-apply: BaseTask calls this BEFORE setup() (init order),
-        when the engine isn't up yet.  The camera is applied at the end of
-        setup() once the render exists."""
+        """May run before setup(), which then applies it."""
         self._pending_camera = (list(position), list(lookat))
         if self._gym is not None:
             self._apply_camera()

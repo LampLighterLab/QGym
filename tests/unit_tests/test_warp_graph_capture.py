@@ -1,9 +1,4 @@
-"""Recorded MuJoCo Warp physics must match launching the same kernels directly.
-
-GPU contact solving is not bitwise repeatable, so the comparison restarts both
-backends from one state before every step instead of letting rounding differences
-grow along two trajectories.
-"""
+"""Recorded MuJoCo Warp physics must match launching the same kernels directly."""
 
 import pytest
 import torch
@@ -23,9 +18,7 @@ def make_backend():
     from gym.envs.base.mujoco_warp_backend import MuJocoWarpBackend
 
     class EagerWarpBackend(MuJocoWarpBackend):
-        """Reference: launch every kernel from Python on each call."""
-
-        def _capture(self, *operations):
+        def _record(self, *operations):
             return operations
 
         def _replay(self, operations):
@@ -43,7 +36,6 @@ def make_backend():
 
 
 def _drop_above_ground(backend):
-    """Give every world a different tilted pose that soon reaches the ground."""
     worlds = torch.linspace(-1.0, 1.0, NUM_ENVS, device=DEVICE)
     backend.dof_pos[:] = torch.tensor([0.0, -0.8, 1.6], device=DEVICE).repeat(4)
     backend.dof_vel[:] = worlds[:, None]
@@ -58,8 +50,8 @@ def _drop_above_ground(backend):
 def _native_state(backend):
     import warp as wp
 
-    # The solver starts from the previous acceleration, so it is state too.
-    return [backend._qpos_t, backend._qvel_t, wp.to_torch(backend._d.qacc_warmstart)]
+    solver_start = wp.to_torch(backend._d.qacc_warmstart)
+    return [backend._qpos_t, backend._qvel_t, solver_start]
 
 
 def test_steps_and_resets_launch_no_kernels_from_python(make_backend, monkeypatch):
@@ -86,9 +78,8 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
     for step in range(150):
         for source, target in zip(_native_state(eager), _native_state(replayed)):
             target.copy_(source)
-        # Common torques: PD control plus a disturbance that changes every step.
-        torques = 20.0 * (pose - eager.dof_pos) - 0.5 * eager.dof_vel
-        torques += torch.sin(torch.arange(12, device=DEVICE) + 0.3 * step)
+        disturbance = torch.sin(torch.arange(12, device=DEVICE) + 0.3 * step)
+        torques = 20.0 * (pose - eager.dof_pos) - 0.5 * eager.dof_vel + disturbance
         eager.step(torques)
         replayed.step(torques)
         if step % 50 == 49:
@@ -99,7 +90,7 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
                 backend.reset_state(mask)
 
         worlds_in_contact |= eager.contact_forces.norm(dim=-1).amax(dim=1) > 1.0
-        # Several times the difference between two eager backends in this rollout.
+        # About ten times the difference between two eager backends.
         for name, tolerance in (
             ("dof_pos", 1e-6),
             ("dof_vel", 3e-4),
@@ -118,7 +109,6 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
 
 
 def test_replay_waits_for_torques_still_being_computed(make_backend):
-    """Torch work queued before a step must finish before the replay reads it."""
     backend = make_backend()
     start = [value.clone() for value in _native_state(backend)]
     torques = torch.full((NUM_ENVS, 12), 5.0, device=DEVICE)
@@ -143,7 +133,7 @@ def test_replay_waits_for_torques_still_being_computed(make_backend):
         return backend.dof_vel.clone(), still_running
 
     expected, _ = step_from_start(lambda: torques)
-    compute_slowly()  # The first call loads kernels, which blocks the host.
+    compute_slowly()  # Loading kernels blocks the first call.
     actual, still_running = step_from_start(compute_slowly)
 
     assert still_running

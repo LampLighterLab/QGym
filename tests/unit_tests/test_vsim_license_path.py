@@ -8,7 +8,7 @@ from gym.envs.base.vsim_backend import VSimBackend
 @pytest.mark.parametrize("key_path", [None, "missing/License.key"])
 def test_missing_license_path_names_the_environment_file(monkeypatch, key_path):
     monkeypatch.delenv("VL_LICENSE_KEY_PATH", raising=False)
-    if key_path is not None:  # A relative path from the wrong directory.
+    if key_path is not None:
         monkeypatch.setenv("VL_LICENSE_KEY_PATH", key_path)
 
     with pytest.raises(RuntimeError, match="--env-file .env.vsim"):
