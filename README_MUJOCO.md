@@ -212,6 +212,10 @@ uv run --frozen scripts/train.py --task pendulum --num_envs 256 --headless
 uv run --frozen scripts/train.py --task mini_cheetah --backend warp --num_envs 4096 --headless
 ```
 
+The MuJoCo viewer plays at physical time, for training as well as playback, and
+slows down only if the computer cannot keep up. Use `--headless` to run at full
+speed.
+
 Training follows the task's domain-randomization config exactly. There is no
 training CLI override: physical DR changes native backend topology and should
 be an explicit, reviewable part of the environment definition. Campaign and

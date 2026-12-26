@@ -9,6 +9,8 @@ All of this is pure Python, so it is tested here with fakes: no GPU, no
 license, no window (runs in the default suite).
 """
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -271,6 +273,43 @@ def test_viewer_launched_with_panels_hidden(monkeypatch):
     b2.render()
     assert captured["show_left_ui"] is True
     assert captured["show_right_ui"] is True
+
+
+def test_viewer_plays_at_physical_time_without_catching_up(monkeypatch):
+    import mujoco.viewer
+
+    from gym.envs.base import mujoco_cpu_backend
+
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(
+        mujoco_cpu_backend,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock.now,
+            sleep=lambda seconds: setattr(clock, "now", clock.now + seconds),
+        ),
+    )
+    viewer = SimpleNamespace(is_running=lambda: True, sync=lambda: None)
+    monkeypatch.setattr(mujoco.viewer, "launch_passive", lambda *a, **k: viewer)
+    backend = mujoco_cpu_backend.MuJocoCPUBackend()
+    backend.setup(_pendulum_cfg(show_ui=False), num_envs=2, device="cpu", task=None)
+    dt = backend._mjm.opt.timestep
+
+    def frame_duration(substeps, compute_time=0.0, **render_options):
+        start = clock.now
+        for _ in range(substeps):
+            backend.step(torch.zeros(2, 1))
+        clock.now += compute_time
+        backend.render(**render_options)
+        return clock.now - start
+
+    backend.render()
+    assert frame_duration(4) == pytest.approx(4 * dt)
+    assert frame_duration(4, compute_time=3 * dt) == pytest.approx(4 * dt)
+    assert frame_duration(4, compute_time=50 * dt) == pytest.approx(50 * dt)
+    assert frame_duration(4) == pytest.approx(4 * dt)
+    assert frame_duration(4, sync_frame_time=False) == 0.0
+    assert frame_duration(4) == pytest.approx(4 * dt)
 
 
 def test_viewer_configs_default_show_ui_false():

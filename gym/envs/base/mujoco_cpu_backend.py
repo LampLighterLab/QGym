@@ -7,6 +7,7 @@ after each step.
 """
 
 import copy
+import time
 
 import mujoco
 import numpy as np
@@ -43,6 +44,8 @@ class MuJocoCPUBackend(MuJocoBackendBase):
         self._show_ui = False  # overridden from cfg.viewer.show_ui in setup()
         self._viewer_key_callback = None
         self._viewer_overlay_fn = None  # called each render() before sync()
+        self._next_frame_at = 0.0
+        self._unrendered_sim_time = 0.0
         self._randomize_contact_friction = False
         self._randomize_link_mass = False
         self._models: list[mujoco.MjModel] | None = None
@@ -200,6 +203,7 @@ class MuJocoCPUBackend(MuJocoBackendBase):
             self._activate_domain(i)
             d.qfrc_applied[off:] = torques_np[i]
             mujoco.mj_step(self._model_for_env(i), d)
+        self._unrendered_sim_time += self._mjm.opt.timestep
         self._sync_state_from_mujoco()
 
     def _sync_state_from_mujoco(self) -> None:
@@ -310,6 +314,14 @@ class MuJocoCPUBackend(MuJocoBackendBase):
 
     # ── Rendering ─────────────────────────────────────────────────────────────
 
+    def _pace_frame(self, sync_frame_time: bool) -> None:
+        """Play at physical time, without racing to catch up after a slow frame."""
+        now = time.monotonic()
+        due = self._next_frame_at + self._unrendered_sim_time
+        self._next_frame_at = max(due, now) if sync_frame_time else now
+        self._unrendered_sim_time = 0.0
+        time.sleep(self._next_frame_at - now)
+
     def render(self, sync_frame_time: bool = True) -> None:
         import platform
         import mujoco.viewer
@@ -345,6 +357,7 @@ class MuJocoCPUBackend(MuJocoBackendBase):
                 show_right_ui=self._show_ui,
             )
         if self._viewer.is_running():
+            self._pace_frame(sync_frame_time)
             if self._viewer_overlay_fn is not None:
                 self._viewer_overlay_fn(self._viewer)
             self._viewer.sync()

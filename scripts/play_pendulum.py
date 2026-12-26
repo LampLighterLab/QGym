@@ -12,7 +12,6 @@ Usage:
 import argparse
 import math
 import random
-import time
 
 import numpy as np
 import torch
@@ -50,7 +49,7 @@ def get_args():
         "--viewer",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="open the MuJoCo viewer and throttle the rollout to real time",
+        help="open the MuJoCo viewer, which plays at real time",
     )
     p.add_argument("--show", action="store_true", help="open the plot in a window")
     return p.parse_args()
@@ -97,7 +96,7 @@ def setup(args):
     return env, runner
 
 
-def rollout(env, runner, duration_s, realtime):
+def rollout(env, runner, duration_s):
     dt = env.cfg.control.ctrl_dt
     n_steps = int(round(duration_s / dt))
 
@@ -106,7 +105,6 @@ def rollout(env, runner, duration_s, realtime):
     omega = np.empty(n_steps)
     tau = np.empty(n_steps)
 
-    wall_start = time.perf_counter()
     for k in range(n_steps):
         runner.set_actions(
             runner.actor_cfg["actions"],
@@ -119,11 +117,6 @@ def rollout(env, runner, duration_s, realtime):
         theta[k] = env.dof_pos[0, 0].item()
         omega[k] = env.dof_vel[0, 0].item()
         tau[k] = env.torques[0, 0].item()
-
-        if realtime:
-            sleep_for = (k + 1) * dt - (time.perf_counter() - wall_start)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
     return t, theta, omega, tau
 
 
@@ -176,7 +169,7 @@ def main():
     args = get_args()
     with torch.no_grad():
         env, runner = setup(args)
-        t, theta, omega, tau = rollout(env, runner, args.duration, realtime=args.viewer)
+        t, theta, omega, tau = rollout(env, runner, args.duration)
 
     m = env.cfg.asset.mass
     L = env.cfg.asset.length
