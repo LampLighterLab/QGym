@@ -100,8 +100,10 @@ uv run --frozen python -c "import torch, mujoco_warp; print(torch.cuda.is_availa
 ```
 
 The final command must print `True`. MuJoCo Warp cannot work around a missing
-or inaccessible NVIDIA driver. `nvidia-smi` must report CUDA 12.4 or newer,
-because the backend records its physics as CUDA graphs. GPU training is headless:
+or inaccessible NVIDIA driver. The locked PyTorch build uses CUDA 13.0, which needs
+[driver 580 or newer](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html).
+With another PyTorch build, the backend itself needs a CUDA 12.4 driver or newer.
+GPU training is headless:
 
 ```bash
 uv run --frozen scripts/train.py --task mini_cheetah --device cuda:0 \

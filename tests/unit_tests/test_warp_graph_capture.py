@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from gym.envs.base.domain_randomization import DomainRandomizationCfg
 from tests.unit_tests.conftest import _make_mini_cheetah_cfg
 
 pytestmark = pytest.mark.warp
@@ -12,7 +13,7 @@ DEVICE = "cuda:0"
 
 
 @pytest.fixture
-def make_backend():
+def make_backend(request):
     if not torch.cuda.is_available():
         pytest.fail("Warp tests requested but CUDA is not available", pytrace=False)
     from gym.envs.base.mujoco_warp_backend import MuJocoWarpBackend
@@ -28,6 +29,7 @@ def make_backend():
 
     def make(eager=False):
         backend = EagerWarpBackend() if eager else MuJocoWarpBackend()
+        request.addfinalizer(backend.close)
         backend.setup(_make_mini_cheetah_cfg(), num_envs=NUM_ENVS, device=DEVICE)
         _drop_above_ground(backend)
         return backend
@@ -65,7 +67,7 @@ def test_steps_and_resets_launch_no_kernels_from_python(make_backend, monkeypatc
     monkeypatch.setattr(wp, "launch", fail)
     monkeypatch.setattr(wp, "launch_tiled", fail)
 
-    backend.step(torch.zeros(NUM_ENVS, 12, device=DEVICE))
+    backend.step(torch.zeros_like(backend.dof_vel))
     backend.reset_state(torch.ones(NUM_ENVS, dtype=torch.bool, device=DEVICE))
     backend.set_all_root_states()
 
@@ -78,7 +80,7 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
     for step in range(150):
         for source, target in zip(_native_state(eager), _native_state(replayed)):
             target.copy_(source)
-        disturbance = torch.sin(torch.arange(12, device=DEVICE) + 0.3 * step)
+        disturbance = torch.sin(torch.arange(eager.num_dof, device=DEVICE) + 0.3 * step)
         torques = 20.0 * (pose - eager.dof_pos) - 0.5 * eager.dof_vel + disturbance
         eager.step(torques)
         replayed.step(torques)
@@ -108,33 +110,64 @@ def test_replayed_steps_and_resets_match_eager_through_contact(make_backend):
     assert worlds_in_contact.all()
 
 
-def test_replay_waits_for_torques_still_being_computed(make_backend):
+def _queue_slow_work():
+    product = torch.full((2048, 2048), 1.0 / 2048, device=DEVICE)
+    for _ in range(100):
+        product = product @ product
+
+
+def _step_with_late_torques(backend):
+    torques = torch.zeros_like(backend.dof_vel)
+    _queue_slow_work()
+    torques.fill_(5.0)
+    backend.step(torques)
+    return backend.dof_vel
+
+
+def _reset(backend):
+    backend.root_states[:, 2] = 3.0
+    backend.reset_state(torch.ones(NUM_ENVS, dtype=torch.bool, device=DEVICE))
+    return backend.rigid_body_states
+
+
+def _set_root_states(backend):
+    backend.root_states[:, 2] = 3.0
+    backend.set_all_root_states()
+    return backend.rigid_body_states
+
+
+def _double_link_masses(backend):
+    import warp as wp
+
+    scales = torch.full((NUM_ENVS, backend.num_bodies), 2.0, device=DEVICE)
+    backend.set_link_mass_scale(torch.arange(NUM_ENVS, device=DEVICE), scales)
+    return wp.to_torch(backend._m.body_subtreemass)
+
+
+@pytest.mark.parametrize("separate_stream", [False, True])
+@pytest.mark.parametrize(
+    "operation",
+    [_step_with_late_torques, _reset, _set_root_states, _double_link_masses],
+)
+def test_physics_keeps_its_place_in_the_callers_stream(
+    make_backend, monkeypatch, operation, separate_stream
+):
+    import warp as wp
+
+    monkeypatch.setattr(
+        DomainRandomizationCfg.startup, "link_mass_scale_range", [0.5, 2.0]
+    )
+    expected = operation(make_backend()).clone()
     backend = make_backend()
-    start = [value.clone() for value in _native_state(backend)]
-    torques = torch.full((NUM_ENVS, 12), 5.0, device=DEVICE)
-    averaging = torch.full((6000, 6000), 1.0 / 6000, device=DEVICE)
+    stream = torch.cuda.Stream() if separate_stream else torch.cuda.default_stream()
+    warp_stream = wp.stream_to_torch(DEVICE)
+    torch.cuda.synchronize()
 
-    def compute_slowly():
-        product = averaging
-        for _ in range(20):
-            product = product @ averaging
-        return torques * (product.mean() * 6000)
+    with torch.cuda.stream(warp_stream):
+        _queue_slow_work()
+    assert not warp_stream.query()
+    with torch.cuda.stream(stream):
+        actual = operation(backend).clone()
+    torch.cuda.synchronize()
 
-    def step_from_start(make_torques):
-        for value, initial in zip(_native_state(backend), start):
-            value.copy_(initial)
-        backend._qfrc_t.zero_()
-        torch.cuda.synchronize()
-        late_torques = make_torques()
-        queued = torch.cuda.Event()
-        queued.record()
-        still_running = not queued.query()
-        backend.step(late_torques)
-        return backend.dof_vel.clone(), still_running
-
-    expected, _ = step_from_start(lambda: torques)
-    compute_slowly()  # Loading kernels blocks the first call.
-    actual, still_running = step_from_start(compute_slowly)
-
-    assert still_running
     torch.testing.assert_close(actual, expected, rtol=0, atol=3e-4)

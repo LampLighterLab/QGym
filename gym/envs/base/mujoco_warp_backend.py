@@ -3,6 +3,9 @@
 setup() records the physics as CUDA graphs that every step and reset replays. A
 graph fixes array addresses and mjw.Option values, so later writes must be in
 place. The same holds for public tensors, which tasks cache during init.
+
+Physics runs on PyTorch's current stream, in order with the surrounding tensor
+operations. MuJoCo references cvel to the tree CoM, not to each link's own CoM.
 """
 
 import mujoco
@@ -87,10 +90,10 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         )
         xquat = self._xquat_t.index_select(1, self._canonical_to_native_body)
         cvel = self._cvel_t.index_select(1, self._canonical_to_native_body)
-        root_com = self._subtree_com_t.index_select(1, self._body_rootid_t)
+        tree_com_world = self._subtree_com_t.index_select(1, self._body_rootid_t)
         angular_velocity = cvel[:, :, 0:3]
         linear_velocity = cvel[:, :, 3:6] - torch.cross(
-            body_com_positions_world - root_com, angular_velocity, dim=-1
+            body_com_positions_world - tree_com_world, angular_velocity, dim=-1
         )
         rbs[:, :, 0:3] = body_com_positions_world
         rbs[:, :, 3:7] = xquat[:, :, WXYZ_TO_XYZW]
@@ -145,7 +148,7 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         self._body_mass_native_t[ids[:, None], body_ids[None, :]] = masses
         self._body_inertia_native_t[ids[:, None], body_ids[None, :]] = inertias
 
-        with self._wp_ctx:
+        with wp.ScopedStream(wp.stream_from_torch(self._device)):
             mjw.set_const(self._m, self._d)
         self._sync_assembled_states()
 
@@ -245,7 +248,7 @@ class MuJocoWarpBackend(MuJocoBackendBase):
         return capture.graph
 
     def _replay(self, graph: wp.Graph) -> None:
-        wp.capture_launch(graph)
+        wp.capture_launch(graph, stream=wp.stream_from_torch(self._device))
 
     def step(self, torques: torch.Tensor) -> None:
         native_torques = torques.index_select(1, self._native_to_canonical_dof)

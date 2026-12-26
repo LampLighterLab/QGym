@@ -5,7 +5,7 @@ Engine conventions:
 - Root setters take a MODEL pose but a COM velocity. COM transforms use
   principal-inertia axes, so public orientations come from MODEL transforms.
 - LOCAL force sensors report [force, torque] in link axes.
-- Commands bind contiguous buffers by address: never pass views or reallocate.
+- Commands bind contiguous buffers by address. Keep their storage alive and stable.
 - Property masks select environment sets, so physical randomization uses one
   environment per set.
 - Planes are Y-up. The engine is a process singleton: close() before the next.
