@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from learning.modules.utils.normalize import RunningMeanStd
+from learning.modules.utils.normalize import RunningMeanStd, update_normalization
 
 
 def test_update_moments():
@@ -25,8 +25,9 @@ def test_update_moments():
     assert total_count == 15
 
 
-def test_forward_updates_statistics_and_normalizes_input():
+def test_updated_statistics_normalize_input():
     rms = RunningMeanStd(num_items=2)
+    rms.update(torch.ones(2, 2))
     normalized = rms(torch.ones(2, 2))
 
     expected = (
@@ -73,7 +74,7 @@ def test_equal_zero_mean_batches_do_not_create_a_mean_offset():
 
 
 @pytest.mark.parametrize("sizes", [(1024, 1024), (1, 1, 3, 7), (3, 5, 2)])
-def test_repeated_forward_updates_match_all_observed_samples(sizes):
+def test_repeated_updates_match_all_observed_samples(sizes):
     rms = RunningMeanStd(3)
     # Remove the module's unit-variance prior to compare actual samples directly.
     rms.count.zero_()
@@ -82,7 +83,7 @@ def test_repeated_forward_updates_match_all_observed_samples(sizes):
     for index, size in enumerate(sizes):
         batch = torch.randn(size, 3, generator=generator, dtype=torch.float64) + index
         batches.append(batch)
-        normalized = rms(batch)
+        rms.update(batch)
         combined = torch.cat(batches)
         torch.testing.assert_close(
             rms.running_mean, combined.mean(0), atol=1e-12, rtol=1e-12
@@ -91,7 +92,7 @@ def test_repeated_forward_updates_match_all_observed_samples(sizes):
             rms.running_var, combined.var(0, correction=0), atol=1e-12, rtol=1e-12
         )
         assert rms.count == len(combined)
-        assert torch.isfinite(normalized).all()
+        assert torch.isfinite(rms(batch)).all()
 
 
 def test_multidimensional_batches_count_every_sample_axis():
@@ -99,18 +100,19 @@ def test_multidimensional_batches_count_every_sample_axis():
     rms.count.zero_()
     first = torch.arange(18, dtype=torch.float64).reshape(2, 3, 3)
     second = torch.arange(18, 30, dtype=torch.float64).reshape(2, 2, 3)
-    rms(first)
-    rms(second)
+    rms.update(first)
+    rms.update(second)
     combined = torch.cat((first.reshape(-1, 3), second.reshape(-1, 3)))
     torch.testing.assert_close(rms.running_mean, combined.mean(0))
     torch.testing.assert_close(rms.running_var, combined.var(0, correction=0))
     assert rms.count == 10
 
 
-def test_eval_preserves_loaded_moments_and_count():
+@pytest.mark.parametrize("training", [True, False])
+def test_forward_preserves_loaded_moments_and_count(training):
     trained = RunningMeanStd(2)
-    trained(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
-    restored = RunningMeanStd(2).eval()
+    trained.update(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+    restored = RunningMeanStd(2).train(training)
     restored.load_state_dict(trained.state_dict())
     before = {name: value.clone() for name, value in restored.state_dict().items()}
     sample = torch.tensor([[5.0, 6.0]])
@@ -137,6 +139,7 @@ def test_policy_network_statistics_match_observations_and_survive_reload(network
     batches = [torch.randn(256, 3) + shift for shift in (0.0, 2.0)]
     batches.append(torch.randn(4, 64, 3) + 4.0)
     for batch in batches:
+        update_normalization(model, batch)
         output = model(batch)
         assert torch.isfinite(output).all()
     observations = torch.cat([batch.reshape(-1, 3) for batch in batches]).double()

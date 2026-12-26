@@ -57,7 +57,7 @@ def test_enabled_noise_preserves_per_coordinate_physical_scaling():
 
 def test_normalization_burn_in_respects_disabled_observation_noise(monkeypatch):
     runner = _runner(False, OnPolicyRunner)
-    actor_inputs, critic_inputs, resets = [], [], []
+    actor_inputs, normalized, resets = [], [], []
     initial = runner.get_obs(runner.actor_cfg["obs"]).clone()
     runner.critic_cfg = {"obs": ["position"]}
 
@@ -70,10 +70,7 @@ def test_normalization_burn_in_respects_disabled_observation_noise(monkeypatch):
             "Disabled observation noise must not draw Gaussian samples"
         )
 
-    runner.alg = SimpleNamespace(
-        act=act,
-        critic=SimpleNamespace(evaluate=lambda obs: critic_inputs.append(obs.clone())),
-    )
+    runner.alg = SimpleNamespace(act=act, update_normalization=normalized.append)
     runner.env.step = lambda: runner.env.position.add_(2.0)
     runner.env.reset = lambda: resets.append(True)
     monkeypatch.setattr(torch, "randn", reject_sampling)
@@ -82,7 +79,20 @@ def test_normalization_burn_in_respects_disabled_observation_noise(monkeypatch):
     torch.testing.assert_close(
         actor_inputs[1], initial + torch.tensor([1.0, 0.5, 0.0, 0.0]), rtol=0, atol=0
     )
-    assert len(critic_inputs) == 2
+    for step, observations in enumerate(normalized, start=1):
+        torch.testing.assert_close(
+            observations["actor_obs"],
+            initial + step * torch.tensor([1.0, 0.5, 0.0, 0.0]),
+            rtol=0,
+            atol=0,
+        )
+        torch.testing.assert_close(
+            observations["critic_obs"],
+            initial[:, :2] + step * torch.tensor([1.0, 0.5]),
+            rtol=0,
+            atol=0,
+        )
+    assert len(normalized) == 2
     assert resets == [True]
 
 

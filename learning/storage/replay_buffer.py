@@ -46,6 +46,10 @@ class ReplayBuffer:
     def get_data(self):
         return self.data[: min(self.fill_count, self.max_length), :]
 
+    def get_latest(self, num_steps):
+        rows = torch.arange(-num_steps, 0, device=self.device) + self.add_index
+        return self.data[rows % self.max_length]
+
     def clear(self):
         self.fill_count = 0
         self.add_index = 0
