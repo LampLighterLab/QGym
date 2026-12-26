@@ -65,6 +65,8 @@ def measure(tree, task, backend):
         text=True,
     )
     if process.returncode:
+        if tree.name == "reference":
+            raise ValueError(f"main cannot run it: {process.stderr.splitlines()[-1]}")
         sys.exit(f"The benchmark failed:\n{process.stderr[-3000:]}")
     return json.loads(output.read_text())
 
@@ -115,13 +117,13 @@ def main(argv=None):
 
     pairs = FULL_PAIRS if args.full else 1
     threshold = FULL_THRESHOLD if args.full else QUICK_THRESHOLD
-    references, candidates = measure_pairs(
-        reference, candidate, args.task, args.backend, pairs
-    )
     try:
+        references, candidates = measure_pairs(
+            reference, candidate, args.task, args.backend, pairs
+        )
         comparison = compare_pairs(references, candidates, threshold)
     except ValueError as error:
-        return finish_unmeasured(f"the versions run different workloads ({error})")
+        return finish_unmeasured(f"the versions cannot be compared ({error})")
 
     ratio = comparison["median_ratio"]
     print(

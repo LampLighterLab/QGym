@@ -1,6 +1,7 @@
 """The speed check must measure the right commits and never pass unmeasured."""
 
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,3 +79,14 @@ def test_reference_runs_its_own_code_under_the_candidates_benchmark(
     assert (reference / "gym" / "code.py").read_text() == "old"
     assert (candidate / "gym" / "code.py").read_text() == "new"
     assert (reference / "scripts" / "code.py").read_text() == "new"
+
+
+@pytest.mark.parametrize("version, blocks", [("reference", False), ("candidate", True)])
+def test_only_a_failure_of_the_new_version_blocks_a_push(
+    monkeypatch, tmp_path, version, blocks
+):
+    failed = SimpleNamespace(returncode=1, stderr="Traceback\nImportError: BACKENDS")
+    monkeypatch.setattr(check_speed.subprocess, "run", lambda *a, **k: failed)
+
+    with pytest.raises(SystemExit if blocks else ValueError, match="ImportError"):
+        check_speed.measure(tmp_path / version, "go2trot", "warp")
