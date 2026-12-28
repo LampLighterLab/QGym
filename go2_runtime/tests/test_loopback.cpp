@@ -3,6 +3,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <filesystem>
 #include <functional>
 
 #include "check.hpp"
@@ -23,14 +24,26 @@ bool eventually(const std::function<bool()>& condition, std::chrono::millisecond
   return false;
 }
 
-pid_t startDaemon(const char* path) {
+pid_t startDaemon(const char* path, const char* policy, const std::string& folder) {
   const pid_t pid = fork();
   if (pid == 0) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
-    execl(path, path, "lo", std::to_string(kTestDomain).c_str(), nullptr);
+    std::filesystem::current_path(folder);
+    execl(path, path, "lo", "-p", policy, "-d", std::to_string(kTestDomain).c_str(), nullptr);
     _exit(127);
   }
   return pid;
+}
+
+void checkLog(const std::string& folder) {
+  const std::filesystem::directory_iterator logs(folder + "/logs");
+  const std::string log = readFile(logs->path());
+  const std::string header = log.substr(0, log.find('\n'));
+  CHECK(header.find("{\"policy\": \"tiny, exported by hand\"") == 0);
+  for (const char* column : {"\"q\"", "\"command_q\"", "\"policy_command\"", "\"policy_next_clock\""}) {
+    CHECK(header.find(column) != std::string::npos);
+  }
+  CHECK(log.size() > 1'000'000);
 }
 
 void checkServiceManager(dds_entity_t network) {
@@ -52,7 +65,9 @@ int stopDaemon(pid_t pid) {
 }  // namespace
 
 int main(int, char** argv) {
-  const pid_t daemon = startDaemon(argv[1]);
+  char folder[] = "/tmp/test_loopback_XXXXXX";
+  CHECK(mkdtemp(folder));
+  const pid_t daemon = startDaemon(argv[1], argv[2], folder);
   const dds_entity_t network = joinNetwork("lo", kTestDomain);
   FakeRobot robot(network);
   const auto stiff = [&] { return robot.stiffness() > 0.0f; };
@@ -74,6 +89,12 @@ int main(int, char** argv) {
 
   tap(A);
   CHECK(eventually([&] { return robot.calf() > -1.4f; }, 4s));
+  std::this_thread::sleep_for(500ms);
+  tap(Y);
+  CHECK(eventually([&] { return robot.stiffness() == 20.0f; }, 20ms));
+  robot.pushForward(1.0f);
+  CHECK(eventually([&] { return robot.calf() > -1.0f; }, 2s));
+  robot.pushForward(0.0f);
   robot.press(X);
   CHECK(eventually(limp, 20ms));
   robot.press(0);
@@ -96,6 +117,8 @@ int main(int, char** argv) {
   CHECK(robot.badChecksums() == 0);
   CHECK(stopDaemon(daemon) == 0);
   CHECK(limp());
+  checkLog(folder);
+  std::filesystem::remove_all(folder);
 
   checkServiceManager(network);
 }

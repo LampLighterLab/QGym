@@ -89,6 +89,8 @@ void FakeRobot::publishState() {
   for (int i = 0; i < kJoints; ++i) state.motor_state[i].q = joints_[i];
   state.wireless_remote[2] = buttons_ & 0xFF;
   state.wireless_remote[3] = buttons_ >> 8;
+  const float stick = leftStickY_;
+  std::memcpy(state.wireless_remote + 20, &stick, sizeof(stick));
   dds_write(states_, &state);
 }
 

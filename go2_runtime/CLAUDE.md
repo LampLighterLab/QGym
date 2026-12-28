@@ -7,10 +7,11 @@ trust software we cannot see.
 
 Read before changing anything:
 
-- `README.md`: what exists, how to build and run it, what comes next
+- `README.md`: what exists, how to build and run it
+- `docs/architecture.md`: what is implemented where and why, and what comes next
 - `docs/go2.md`: how the robot works, what is confirmed and what is only reported
 - `docs/policy.md`: the policy file that QGym exports
-- `docs/development.md`: design decisions, simulator setup, sources
+- `docs/development.md`: tests, simulator setup, sources
 
 ## Rules
 

@@ -1,7 +1,6 @@
 # Running our walking policies
 
-QGym exports a policy as one file. `go2d` cannot load it yet; this describes the file
-and how `go2d` should use it.
+QGym exports a policy as one file, and `go2d -p FILE` runs it.
 
 ```bash
 # in QGym
@@ -48,20 +47,21 @@ Everything else is in the model's metadata, as text with spaces between numbers:
 | `check.NAME` | a 2 s simulated run: the inputs and the expected `joint_targets` |
 | `task`, `checkpoint`, `controller`, `commit`, `exported` | where it came from |
 
-## How `go2d` should use it
+## How `go2d` uses it
 
-- Refuse a file with another `format`, other `motors`, an unknown input that has no
-  `start.` value, or a `check` run that is off by more than 0.001 rad.
-- Load the `start.` values each time the policy takes over.
-- Limit the command to the training range, and damp if a target is not finite.
-- Copy into the input buffers; do not replace them. ONNX Runtime keeps pointing at the
-  old memory.
-- Log every input and output by name.
+- It refuses a file with another `format`, other `motors`, an unknown input that has no
+  `start.` value, a rate that does not divide 500 Hz, or a `check` run that is off by more
+  than 0.001 rad.
+- It loads the `start.` values each time the policy takes over.
+- The sticks cover the training range of commands. It damps if a target is not finite.
+- It does not limit targets to the joint range, unlike our Python deployment. The policy
+  was trained without that limit and uses it: its calf targets go up to -0.56 rad, past
+  the stop at -0.84, to push harder.
+- It logs every input and output by name.
 
-One step takes about 17 µs on the development PC, 0.2 ms at worst. If the Jetson stays
-well below the 2 ms motor cycle, the step can run inside the motor loop, without
-another thread. This has not been measured. The prebuilt ONNX Runtime 1.32 for ARM
-needs glibc 2.28; the Jetson should have 2.31.
+The step runs inside the motor loop. It takes about 17 µs on the development PC, 0.2 ms at
+worst. `go2d` prints the slowest step of the `check` run when it starts; on the Jetson,
+which has not been measured, this must stay well below the 2 ms motor cycle.
 
 ## Which policy
 
@@ -71,8 +71,23 @@ for their actions and will not work.
 
 In simulation the three seeds survive 90% of episodes on average and track turning well
 (0.14 rad/s error). They are weak at speed: at a 2 m/s command they are 1.2 m/s off and
-about a third of the robots fall. Limit the forward command to about 1 m/s at first.
+about a third of the robots fall. Keep the forward command below 1 m/s at first, which is
+half stick.
 
 They run at 50 Hz with kp 20 and kd 0.5, as in training. The old Python deployment used
 100 Hz, kp 30, kd 2 and smoothed targets. Neither has been tested on the robot with
 these policies.
+
+`go2d` with seed 1 in Unitree's simulator, on flat ground, 2026-12-26:
+
+| Command | Measured |
+|---|---|
+| 0.5 m/s forward | 0.16 m/s |
+| 1 m/s forward | 0.52 m/s |
+| 2 m/s forward | 0.95 m/s |
+| 0.5 m/s backward | 0.38 m/s |
+| 0.5 m/s left | 0.16 m/s |
+| 1.5 rad/s left turn | 1.2 rad/s |
+| standing still | drifts backward at 0.11 m/s |
+
+It never fell while walking, in runs of 9 s or less per command.

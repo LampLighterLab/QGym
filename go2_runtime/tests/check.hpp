@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <string>
 
 #define CHECK(condition)                                                          \
   do {                                                                            \
@@ -10,3 +13,9 @@
       std::exit(1);                                                               \
     }                                                                             \
   } while (false)
+
+inline std::string readFile(const std::string& path) {
+  std::ifstream file(path, std::ios::binary);
+  CHECK(file);
+  return {std::istreambuf_iterator<char>(file), {}};
+}

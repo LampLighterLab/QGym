@@ -126,6 +126,9 @@ until both topics have a match before sending, or the request is lost.
 Forward speed is `+left y`. **Sideways speed is `-left x` and turning is
 `-right x`**; BigRedGym found and fixed the reversed signs on the real robot.
 
+We do not know what these bytes contain when the remote is switched off or out of range.
+If they keep their last values, a walking robot keeps walking.
+
 ## Security
 
 Messages are not authenticated, so any device on the robot's internal network can
@@ -147,7 +150,11 @@ Hang the robot in a harness for the rest and keep the power button in reach.
 4. Press X, then A, B and A again, then X while it stands.
 5. Kill `go2d` with `kill -9` while it stands, to see what the motors do. Then try
    `go2ctl eth0 restore`.
+6. While it stands, hold the left stick half forward and switch the remote off. Then look
+   at `remote` in the log. Do not walk without the harness before this is clear.
+7. Start `go2d` with a policy and check the slowest step that it prints. Then press A and
+   Y and walk slowly.
 
 This answers our open questions: whether `vui_service` is the voice, whether
-switches survive a restart, whether the 20 ms cutoff is real, and whether anything
-we need depends on a service we switch off.
+switches survive a restart, whether the 20 ms cutoff is real, what a lost remote looks
+like, and whether anything we need depends on a service we switch off.

@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 
+#include "controller.hpp"
 #include "robot.hpp"
 #include "unitree_api.h"
 
@@ -17,6 +18,7 @@ class FakeRobot {
   ~FakeRobot();
 
   void press(uint16_t buttons) { buttons_ = buttons; }
+  void pushForward(float amount) { leftStickY_ = amount; }
   void tip(bool over) { tipped_ = over; }
   void freezeState(bool frozen) { frozen_ = frozen; }
 
@@ -49,7 +51,7 @@ class FakeRobot {
   std::atomic<uint16_t> buttons_{0};
   std::atomic<bool> tipped_{false}, frozen_{false}, released_{false}, motorsCut_{false};
   std::atomic<int> badChecksums_{0};
-  std::atomic<float> stiffness_{0.0f}, calf_{kFolded[2]};
+  std::atomic<float> stiffness_{0.0f}, calf_{kFolded[2]}, leftStickY_{0.0f};
   std::atomic<bool> running_{true};
   std::thread thread_;
 };

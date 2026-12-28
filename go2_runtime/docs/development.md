@@ -1,27 +1,12 @@
 # Development notes
 
-## Design decisions
-
-- **On the Jetson, not on the main computer.** See "Ways to replace Unitree's
-  software" in `go2.md`.
-- **CycloneDDS directly, not Unitree's SDK.** The SDK's core is a closed 29 MB
-  library. The message layouts are public, so we do not need it. Version 0.10.2 is
-  the one Unitree uses.
-- **C++17, not Python.** QGym's Python loop sends a command every 10 ms. With a
-  reported 20 ms cutoff, one late cycle is enough to lose the motors.
-- **One thread owns the motors.** It polls the sensors, decides and sends, with no
-  locks and no blocking calls. Slow work belongs in other threads.
-- **Damping commands start before Unitree's controller is stopped**, so there is no
-  gap at the handover. The robot must be lying down because it goes limp there.
-- **`src/controller` has no I/O**, so its behaviour can be tested without a robot.
-- **Stand and sit** use the postures and gains (kp 60, kd 5) from Unitree's
-  `go2_stand_example`.
-
 ## Tests
 
 | Test | What it covers |
 |---|---|
-| `test_controller` | modes, buttons, tipping over, smooth motion, checksum against a value from Unitree's SDK |
+| `test_controller` | modes, buttons, sticks, tipping over, smooth motion, policy timing, checksum against a value from Unitree's SDK |
+| `test_policy` | every sensor reaches the right input, command limits, remembered state, files that must be refused |
+| `test_log` | saved rows, and rows that cannot be saved |
 | `test_loopback` | the real `go2d` program against `tests/fake_robot`, which rejects bad checksums and cuts the motors after a 20 ms gap |
 
 They use domain 77 on `lo`, so they cannot reach a robot. The 20 ms rule in the fake
@@ -53,20 +38,27 @@ Then, in two terminals, starting `go2d` within a few seconds:
 
 ```bash
 PYTHONPATH=../../go2-sim/unitree_sdk2_python ../../go2-sim/.venv/bin/python \
-    tools/simulate.py ../../go2-sim/unitree_mujoco --press A@4 B@9
-build/go2d lo 1
+    tools/simulate.py ../../go2-sim/unitree_mujoco --press A@4 Y@7 A@11 --sticks 0.5 0 0
+build/go2d lo -d 1 -p POLICY.onnx
 ```
 
-The robot should rise to about 0.34 m after A and lie down again after B.
+The robot should rise to about 0.34 m after A, walk after Y and stand still after the
+second A. The simulator prints how far it moved in each second. Use another `--domain` and
+`-d` for each pair to run several at once.
 
 ## Building without internet
 
-CycloneDDS is downloaded once into `build/_deps/cyclonedds-src`. To build on the
-Jetson, copy that folder along and point CMake at it:
+Copy `build/_deps/cyclonedds-src` to the Jetson. On a PC the build downloads ONNX Runtime
+for the PC, so also download and unpack
+[onnxruntime-linux-aarch64-1.32.0.tgz](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0).
+Then point CMake at both:
 
 ```bash
-cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_CYCLONEDDS=/path/to/cyclonedds-src
+cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_CYCLONEDDS=/path/to/cyclonedds-src \
+    -DFETCHCONTENT_SOURCE_DIR_ONNXRUNTIME=/path/to/onnxruntime-linux-aarch64-1.32.0
 ```
+
+ONNX Runtime needs glibc 2.28 and libstdc++ 3.4.22. The Jetson should have 2.31 and 3.4.28.
 
 ## Related code
 

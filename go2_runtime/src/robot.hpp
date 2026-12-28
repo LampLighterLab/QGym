@@ -2,8 +2,8 @@
 
 #include <string>
 
-#include "controller.hpp"
 #include "dds/dds.h"
+#include "robot_types.hpp"
 
 using LowCmd = unitree_go_msg_dds__LowCmd_;
 

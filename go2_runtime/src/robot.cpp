@@ -49,8 +49,8 @@ LowCmd toLowCmd(const JointCommand& command) {
   for (int i = 0; i < kMotorSlots; ++i) message.motor_cmd[i].mode = kServoMode;
   for (int i = 0; i < kJoints; ++i) {
     message.motor_cmd[i].q = command.q[i];
-    message.motor_cmd[i].kp = command.kp;
-    message.motor_cmd[i].kd = command.kd;
+    message.motor_cmd[i].kp = command.kp[i];
+    message.motor_cmd[i].kd = command.kd[i];
   }
   message.crc = checksum(message);
   return message;
