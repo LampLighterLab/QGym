@@ -11,7 +11,7 @@ tests. Copy the nearest semantic example, not merely the newest file.
 
 ## Choose the task shape
 
-- Use `FixedRobot` for a base attached to the world. Its MuJoCo path disables
+- Use `BaseTask` for a base attached to the world. Its MuJoCo path disables
   contacts and has no `root_states` commit.
 - Use `LeggedRobot` for a free base, ground contact, canonical body state, and
   contact-driven termination/rewards.

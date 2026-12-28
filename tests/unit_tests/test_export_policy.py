@@ -111,8 +111,29 @@ def test_later_edits_do_not_change_an_older_policy(run_dir):
     assert as_trained == pytest.approx(3 * as_edited)
 
 
+def test_hook_that_was_not_marked_is_noticed(run_dir):
+    saved_task = run_dir / "files" / "gym" / "envs" / "go2" / "go2trot.py"
+    source = saved_task.read_text()
+    assert source.count("    @on_robot\n") == 1
+    saved_task.write_text(source.replace("    @on_robot\n", ""))
+
+    with pytest.raises(ValueError, match="not marked @on_robot"):
+        _export()
+
+
+def test_hook_that_reads_commands_too_early_is_refused(run_dir):
+    saved_task = run_dir / "files" / "gym" / "envs" / "go2" / "go2trot.py"
+    source = saved_task.read_text()
+    clock = "self.dt * self.phase_frequency"
+    assert source.count(clock) == 1
+    saved_task.write_text(source.replace(clock, "self.dt * self.commands[:, :1]"))
+
+    with pytest.raises(AttributeError, match="no attribute 'commands'"):
+        _export()
+
+
 def test_run_without_a_saved_controller_is_refused(run_dir):
-    (run_dir / "files/gym/envs/base/legged_controller.py").unlink()
+    (run_dir / "files/gym/envs/base/robot_step.py").unlink()
 
     with pytest.raises(SystemExit, match="--current_code"):
         _export()

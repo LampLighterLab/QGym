@@ -5,7 +5,7 @@ Usage:
     uv run scripts/export_policy.py --task go2trot --load_run Dec26_14-27-04_ \
                                     --checkpoint 500
 
-The controller and settings come from the copy of gym/envs that training saved
+The task code and settings come from the copy of gym/envs that training saved
 with the run, so later edits cannot change what an older policy does.
 """
 
@@ -45,7 +45,7 @@ def get_export_args(argv=None):
     parser.add_argument(
         "--current_code",
         action="store_true",
-        help="Use today's controller for a run saved before controllers existed.",
+        help="Use today's task code for a run saved before @on_robot existed.",
     )
     parser.add_argument(
         "--output", type=Path, help="default: policy_<iteration>.onnx in the run"
@@ -60,10 +60,10 @@ def trained_task(task_name, run_dir, current_code):
         task_class = task_registry.get_task_class(task_name)
         yield task_class, *load_original_cfgs_from_run(task_name, run_dir)
         return
-    saved = original_cfg_source_dir(run_dir) / "base" / "legged_controller.py"
+    saved = original_cfg_source_dir(run_dir) / "base" / "robot_step.py"
     if not saved.is_file():
         raise SystemExit(
-            f"{run_dir.name} was trained before tasks had a separate controller. "
+            f"{run_dir.name} was trained before tasks could mark hooks @on_robot. "
             "If the task still behaves as it did then, add --current_code."
         )
     with original_task_from_run(task_name, run_dir) as task:
@@ -84,12 +84,10 @@ def export(args):
         from gym.envs.base.domain_randomization import (
             apply_domain_randomization_override,
         )
-        from gym.envs.base.legged_controller import RobotStep
+        from gym.envs.base.robot_step import RobotStep
 
         env_cfg.env.num_envs = 1
         env_cfg.seed = train_cfg.seed = 1
-        env_cfg.push_robots.toggle = False
-        env_cfg.commands.resampling_time = 9999
         env_cfg.init_state.reset_mode = "reset_to_basic"
         apply_domain_randomization_override(env_cfg, "off")
         train_cfg.runner.device = "cpu"

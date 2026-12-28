@@ -14,7 +14,6 @@ class FixedRobotCfg(BaseConfig):
         num_envs = 4096
         num_actuators = 1
         env_spacing = 4.0
-        root_height = 2.0
         episode_length_s = 4  # episode length in seconds
 
     class terrain:

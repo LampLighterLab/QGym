@@ -14,7 +14,6 @@ def task():
     cfg = Go2TrotCfg()
     cfg.seed = 123
     cfg.env.num_envs = 2
-    cfg.push_robots.toggle = False
     apply_domain_randomization_override(cfg, "off")
     task_registry.convert_frequencies_to_params(cfg, Go2TrotRunnerCfg())
     backend = select_backend("mujoco")
@@ -28,7 +27,6 @@ def test_phase_does_not_drive_torques_and_only_torques_are_limited(task):
     task.dof_pos[:] = task.default_dof_pos
     task.dof_vel.zero_()
     task.phase[:, 0] = torch.tensor([torch.pi / 2, 3 * torch.pi / 2])
-    task._update_gait_reference()
     assert not torch.allclose(task.gait_reference[0], task.gait_reference[1])
 
     task.dof_pos_target.zero_()

@@ -148,8 +148,6 @@ def configure_task(task, num_envs, seed, dr_bundle):
     env_cfg.seed = seed
     train_cfg.seed = seed
     env_cfg.init_state.reset_mode = "reset_to_basic"
-    if hasattr(env_cfg, "push_robots"):
-        env_cfg.push_robots.toggle = False
     apply_domain_randomization_override(env_cfg, BUNDLE_MODES[dr_bundle])
     if dr_bundle == "friction-fixed":
         nominal = float(env_cfg.terrain.dynamic_friction)

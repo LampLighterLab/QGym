@@ -108,12 +108,14 @@ start, stop or protect the robot? Then it belongs in `go2d`.**
 
 ### QGym: how it walks
 
+The Architecture section of QGym's `README_MUJOCO.md` shows how these classes fit together.
+
 | What | Where |
 |---|---|
 | gains, control rate, default posture, command range | `gym/envs/go2/go2trot_config.py` |
-| gait clock, observations, anything remembered between steps | `Go2TrotController` in `gym/envs/go2/go2trot.py` |
-| rewards, resets, randomization (these never reach the robot) | `Go2Trot`, `LeggedRobot` and `BaseTask` |
-| the control step as the robot runs it | `RobotStep` in `gym/envs/base/legged_controller.py` |
+| gait clock, observations, anything remembered between steps | the hooks marked `@on_robot`, the properties and `robot_state` of `Go2Trot` in `gym/envs/go2/go2trot.py` |
+| rewards, resets, randomization (these never reach the robot) | the rest of `Go2Trot`, `LeggedRobot` and `BaseTask` |
+| the control step as the robot runs it | `RobotStep` in `gym/envs/base/robot_step.py` |
 | the Go2's joint order, the file's contents and its check run | `gym/utils/policy_file.py` |
 | choosing a trained run to export | `scripts/export_policy.py` |
 

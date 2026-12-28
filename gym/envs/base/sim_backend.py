@@ -29,7 +29,7 @@ class SimBackend(ABC):
         """Load asset, create *num_envs* parallel environments, prepare the
         simulator, and acquire state tensors.
 
-        *task* is the owning FixedRobot/LeggedRobot instance.  Backends that
+        *task* is the owning BaseTask instance.  Backends that
         need task-specific joint limits call ``task._process_dof_props`` during
         setup. Pass ``None`` if no callback is needed (e.g. unit tests).
         """

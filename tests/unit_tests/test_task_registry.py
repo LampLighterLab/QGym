@@ -83,8 +83,6 @@ def test_reset_method_is_resolved_once_during_initialization(task_name):
     env_cfg.env.num_envs = 2
     env_cfg.seed = 1
     env_cfg.init_state.reset_mode = "reset_to_basic"
-    if hasattr(env_cfg, "push_robots"):
-        env_cfg.push_robots.toggle = False
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
     env = task_registry.make_env(
         task_name,
@@ -122,11 +120,6 @@ def test_declared_task_runs_one_action_step_on_mujoco_cpu(task_name):
     train_cfg = type(registered_train_cfg)()
     env_cfg.env.num_envs = 2
     env_cfg.seed = 1
-
-    # Cross-backend randomization and disturbances are separate features. This
-    # smoke test only exercises the deterministic task/backend contract.
-    if hasattr(env_cfg, "push_robots"):
-        env_cfg.push_robots.toggle = False
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
     env = task_registry.make_env(
         task_name,

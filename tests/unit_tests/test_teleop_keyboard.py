@@ -56,8 +56,6 @@ class FakeEnv:
     def __init__(self, num_envs=2):
         self.commands = torch.zeros(num_envs, 3)
         self.timed_out = torch.zeros(num_envs, dtype=torch.bool)
-        self.max_episode_length_s = 10.0
-        self.cfg = type("cfg", (), {})()
         self._backend = FakeBackend()
         self.exit = False
         self.reset_count = 0

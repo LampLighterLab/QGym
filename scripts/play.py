@@ -83,13 +83,9 @@ def setup(args):
         load_run=args.load_run,
     )
 
-    # Play-time overrides — small batch, long episodes, no pushes.
+    # Play-time overrides — small batch, long episodes.
     env_cfg.env.num_envs = args.num_envs
     env_cfg.env.episode_length_s = 50
-    if hasattr(env_cfg, "commands"):
-        env_cfg.commands.resampling_time = 9999
-    if hasattr(env_cfg, "push_robots"):
-        env_cfg.push_robots.toggle = False
     env_cfg.init_state.reset_mode = "reset_to_basic"
     if hasattr(env_cfg, "viewer"):
         env_cfg.viewer.show_ui = args.viewer_ui

@@ -9,10 +9,10 @@ uv run scripts/export_policy.py --task go2trot --experiment_name go2trot_retuned
     --load_run Dec26_14-27-04_ --current_code
 ```
 
-This writes `policy_<iteration>.onnx` next to the checkpoint. The controller and
-settings come from the code saved with the training run, so later edits in QGym do not
-change an older policy. Runs from before 2026-12-26 have no separate controller saved
-and need `--current_code`.
+This writes `policy_<iteration>.onnx` next to the checkpoint. The task code and
+settings come from the copy saved with the training run, so later edits in QGym do not
+change an older policy. Runs from before 2026-12-27 have no hooks marked `@on_robot` and
+need `--current_code`.
 
 ## The file
 

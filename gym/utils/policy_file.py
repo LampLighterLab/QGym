@@ -60,26 +60,23 @@ class Go2Policy(torch.nn.Module):
 
 @torch.no_grad()
 def record_run(policy, task, actor, actor_cfg, steps=100):
-    """Let the task itself run the policy, and record sensors and joint targets.
-
-    RobotStep is not used, so replaying the sensors checks everything in the file.
-    """
     for name, value in policy.step.start_state().items():
         getattr(task, name)[:] = value
-    low, high = command_limits(task)
+    half_speed = torch.tensor(command_limits(task)[1]) / 2
+    # The robot's cycle starts with this hook, where a simulated step ends.
+    task._post_decimation_step()
 
     recorded = {name: [] for name in [*SENSORS, "joint_targets"]}
     for index in range(steps):
-        task.commands[:] = 0.0 if index < steps // 2 else torch.tensor(high) / 2
-        task._update_observations()
+        task.commands[:] = half_speed * (index >= steps // 2)
         for name, value in policy.read_sensors(task).items():
             recorded[name].append(value)
 
         obs = task.get_states(actor_cfg["obs"])
         task.set_states(actor_cfg["actions"], actor.act_inference(obs))
+        task.step()
         joint_targets = task.dof_pos_target + task.default_dof_pos
         recorded["joint_targets"].append(joint_targets[:, policy.to_motors])
-        task.step()
     return {name: torch.cat(values) for name, values in recorded.items()}
 
 
@@ -96,8 +93,10 @@ def write_policy_file(path, policy, task, actor_cfg, recorded, provenance):
         raise ValueError("The actor must run once per control step to be exported")
     state = policy.step.start_state()
     sensors = {name: recorded[name][:1] for name in SENSORS}
+    # Torch hides a hook's own error, such as a missing name, when it exports.
+    policy.eval()(**sensors, state=state)
     program = torch.onnx.export(
-        policy.eval(),
+        policy,
         kwargs={**sensors, "state": state},
         input_names=[*SENSORS, *state],
         output_names=[
@@ -131,7 +130,10 @@ def write_policy_file(path, policy, task, actor_cfg, recorded, provenance):
 
     error = replay_error(contents)
     if error > TOLERANCE:
-        raise ValueError(f"The exported policy is off by {error:.1e} rad in simulation")
+        raise ValueError(
+            f"The exported policy is off by {error:.1e} rad in simulation. Does the "
+            "robot need a hook that is not marked @on_robot?"
+        )
     path.write_bytes(contents)
     return error
 

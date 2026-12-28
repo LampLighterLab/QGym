@@ -3,51 +3,29 @@ import torch
 from gym.utils.sampling import torch_rand_float
 from gym.utils.sampling import masked_update
 
-from gym.envs.base.legged_controller import LeggedController
 from gym.envs.base.legged_robot import LeggedRobot
+from gym.envs.base.robot_step import on_robot
 
 
-class Go2TrotController(LeggedController):
-    """What also runs on the robot: the gait clock and the observations."""
+class Go2Trot(LeggedRobot):
+    robot_state = LeggedRobot.robot_state + ["phase", "phase_frequency"]
 
-    def start_state(self):
-        slowest, fastest = self.cfg.control.gait_freq
-        return {
-            **super().start_state(),
-            "phase": torch.zeros(1, 1),
-            "phase_frequency": torch.full((1, 1), (slowest + fastest) / 2),
-        }
+    @property
+    def phase_obs(self):
+        return torch.cat((torch.sin(self.phase), torch.cos(self.phase)), 1)
 
-    def _advance_state(self):
-        super()._advance_state()
+    @on_robot
+    def _post_decimation_step(self):
         # phase_frequency is in cycles/s.
         self.phase.add_(2 * torch.pi * self.dt * self.phase_frequency).remainder_(
             2 * torch.pi
         )
 
-    def _update_observations(self):
-        super()._update_observations()
-        self._update_phase_observation()
-
-    def _update_phase_observation(self):
-        self.phase_obs = torch.cat((torch.sin(self.phase), torch.cos(self.phase)), 1)
-
-
-class Go2Trot(Go2TrotController, LeggedRobot):
-    """Training only: rewards, resets and commands."""
-
-    def __init__(self, cfg, device, headless, backend):
-        super().__init__(cfg, device, headless, backend)
-
     def _init_buffers(self):
         super()._init_buffers()
-        self.phase = torch.zeros(
-            self.num_envs, 1, dtype=torch.float, device=self.device
-        )
-        self.phase_frequency = torch.ones(
-            self.num_envs, 1, dtype=torch.float, device=self.device
-        )
-        self.gait_reference = torch.zeros_like(self.dof_pos_target)
+        slowest, fastest = self.cfg.control.gait_freq
+        self.phase = torch.zeros(self.num_envs, 1, device=self.device)
+        self.phase_frequency = torch.full_like(self.phase, (slowest + fastest) / 2)
         foot_names = self.robot_layout.body_groups["feet"]
         phase_offsets = self.cfg.control.gait_phase_offsets
         self._gait_phase_offsets = (
@@ -65,13 +43,12 @@ class Go2Trot(Go2TrotController, LeggedRobot):
             dtype=torch.float,
             device=self.device,
         )
-        self._update_phase_observation()
-        self._update_gait_reference()
 
-    def _update_gait_reference(self):
+    @property
+    def gait_reference(self):
         """Offsets from the default posture, used only as a training reward."""
         joint_phase = self.phase + self._gait_dof_phase_offsets.unsqueeze(0)
-        self.gait_reference[:] = self._gait_joint_amplitudes * torch.sin(joint_phase)
+        return self._gait_joint_amplitudes * torch.sin(joint_phase)
 
     def _leg_phases(self):
         return torch.remainder(
@@ -132,17 +109,11 @@ class Go2Trot(Go2TrotController, LeggedRobot):
     def _reset_idx(self, reset_mask):
         super()._reset_idx(reset_mask)
         self.dof_pos_target.masked_fill_(reset_mask.unsqueeze(1), 0.0)
-        self._update_gait_reference()
         masked_update(
             self.dof_pos_history,
             self.dof_pos_target.tile(1, 3),
             reset_mask,
         )
-        self._update_phase_observation()
-
-    def _post_decimation_step(self):
-        super()._post_decimation_step()
-        self._update_gait_reference()
 
     def _foot_contact_strength(self):
         """Map upward foot load smoothly from zero to nominal body-weight."""

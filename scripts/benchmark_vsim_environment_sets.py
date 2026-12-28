@@ -86,8 +86,6 @@ def configure_task(num_envs: int, seed: int, graph_captures: bool):
     cfg.domain_randomization.startup.link_mass_scale_range = None
     cfg.domain_randomization.episode.scale_ranges = {}
     cfg.terrain.static_friction = cfg.terrain.dynamic_friction = 1.0
-    cfg.push_robots.toggle = False
-    cfg.commands.resampling_time = 10000.0
     cfg.init_state.reset_mode = "reset_to_basic"
     cfg.vsim_attributes = SimpleNamespace(enable_graph_captures=graph_captures)
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)

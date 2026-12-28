@@ -470,7 +470,7 @@ SimBackend
 
 TaskSkeleton
 └── BaseTask
-    ├── FixedRobot
+    ├── concrete fixed-base tasks
     └── LeggedRobot
         └── concrete tasks
 ```

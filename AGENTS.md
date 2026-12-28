@@ -27,7 +27,8 @@ fixes should remain separately reviewable.
 ## Repository Map
 
 - `gym/envs/base/`: backend contract, canonical `RobotLayout`, task lifecycle,
-  common robot logic, MuJoCo CPU/Warp, and VSim.
+  common robot logic, MuJoCo CPU/Warp, and VSim. The Architecture section of
+  `README_MUJOCO.md` shows how the task classes fit together.
 - `gym/envs/<task>/`: concrete robot/task implementations and their nested
   environment and runner configs.
 - `gym/utils/task_registry.py`: task construction, config derivation, backend
@@ -173,10 +174,12 @@ quaternion conversion, or contact routing requires a focused regression test.
   scale; action assignment multiplies them back. Every named scaled quantity
   needs a matching `cfg.scaling` entry.
 - Whatever a legged policy needs on the robot, such as clocks, oscillators, and
-  derived observations, belongs in the task's `LeggedController` subclass
-  (`Go2TrotController` is the example). The task inherits it, and `RobotStep`
-  runs the same code without a simulation. Rewards, resets, and randomization
-  stay in the task. A new remembered quantity needs an entry in `start_state()`.
+  histories, belongs in the task's `_pre_decimation_step` or
+  `_post_decimation_step`, marked `@on_robot` (`Go2Trot` is the example).
+  `RobotStep` runs the marked hooks without a simulation. A new remembered
+  quantity needs an entry in `robot_state`. Write observations as properties.
+- `step()` never changes commands or pushes robots. Training loops call
+  `env.randomize_commands_and_pushes()` between the rewards and the next observation.
 - Reward methods are named `_reward_<weight_name>`, return one value per
   environment, and are selected from nonzero runner-config weights. Supply an
   error whose ideal value is zero to `_sqrdexp`; reduce comparable per-joint

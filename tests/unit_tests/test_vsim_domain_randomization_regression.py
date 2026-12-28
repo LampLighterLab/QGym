@@ -32,8 +32,6 @@ def _go2trot(mode, *, randomized=False):
     cfg.env.num_envs = NUM_ENVS
     cfg.control.ctrl_frequency = 100
     cfg.control.desired_sim_frequency = 100
-    cfg.push_robots.toggle = False
-    cfg.commands.resampling_time = 100.0
     cfg.init_state.reset_mode = "reset_to_basic"
     dr = cfg.domain_randomization
     nominal_friction = cfg.terrain.dynamic_friction
@@ -83,15 +81,11 @@ def _restore_initial_state(env):
     env._backend.reset_state(torch.ones(NUM_ENVS, dtype=torch.bool, device=env.device))
     env.base_lin_vel[:] = quat_rotate_inverse(env.base_quat, env.root_states[:, 7:10])
     env.base_ang_vel[:] = quat_rotate_inverse(env.base_quat, env.root_states[:, 10:13])
-    env.projected_gravity[:] = quat_rotate_inverse(env.base_quat, env.gravity_vec)
-    env.dof_pos_obs[:] = env.dof_pos - env.default_dof_pos
     env.dof_pos_target.zero_()
     env.dof_pos_history.zero_()
     env.commands.zero_()
     env.phase[:, 0] = torch.tensor([0.0, 0.2, 0.4, 0.6], device=env.device)
     env.phase_frequency.fill_(2.0)
-    env._update_phase_observation()
-    env._update_gait_reference()
     env.episode_length_buf.zero_()
     env._reset_buffers()
 

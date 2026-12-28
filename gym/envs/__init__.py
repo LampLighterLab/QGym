@@ -10,7 +10,6 @@ from gym.utils.task_registry import task_registry
 
 class_dict = {
     "LeggedRobot": ".base.legged_robot",
-    "FixedRobot": ".base.fixed_robot",
     "Cartpole": ".cartpole.cartpole",
     "MiniCheetah": ".mini_cheetah.mini_cheetah",
     "MiniCheetahRef": ".mini_cheetah.mini_cheetah_ref",
