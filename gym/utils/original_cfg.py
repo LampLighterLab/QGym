@@ -21,6 +21,10 @@ class OriginalCfgError(RuntimeError):
 _MANIFEST_NAMES = ("config_dict", "runner_config_dict", "task_dict")
 
 
+def trained_source_dir(run_dir: str | Path) -> Path:
+    return Path(run_dir).resolve() / "files" / "gym" / "envs"
+
+
 def original_cfg_source_dir(run_dir: str | Path) -> Path:
     """Return the config snapshot represented by a run.
 
@@ -31,10 +35,12 @@ def original_cfg_source_dir(run_dir: str | Path) -> Path:
     carried_source = run_dir / "files" / "original_cfg" / "gym" / "envs"
     if carried_source.exists():
         return carried_source
-    return run_dir / "files" / "gym" / "envs"
+    return trained_source_dir(run_dir)
 
 
-def _read_saved_manifest(manifest_path: Path) -> dict[str, dict]:
+def _read_saved_manifest(
+    manifest_path: Path, required: tuple[str, ...] = _MANIFEST_NAMES
+) -> dict[str, dict]:
     """Read the literal registry dictionaries without executing the snapshot."""
     try:
         source = manifest_path.read_text()
@@ -58,7 +64,7 @@ def _read_saved_manifest(manifest_path: Path) -> dict[str, dict]:
         elif isinstance(node, ast.AnnAssign):
             target = node.target
 
-        if not isinstance(target, ast.Name) or target.id not in _MANIFEST_NAMES:
+        if not isinstance(target, ast.Name) or target.id not in required:
             continue
 
         try:
@@ -74,7 +80,7 @@ def _read_saved_manifest(manifest_path: Path) -> dict[str, dict]:
             )
         manifest[target.id] = value
 
-    missing = sorted(set(_MANIFEST_NAMES) - set(manifest))
+    missing = sorted(set(required) - set(manifest))
     if missing:
         raise OriginalCfgError(
             f"Saved config manifest {manifest_path} is missing: {', '.join(missing)}"
@@ -284,3 +290,31 @@ def load_original_cfgs(
 
     env_cfg, train_cfg = load_original_cfgs_from_run(task_name, run_dir)
     return env_cfg, train_cfg, run_dir
+
+
+@contextmanager
+def original_task_from_run(task_name: str, run_dir: str | Path):
+    env_cfg, train_cfg = load_original_cfgs_from_run(task_name, run_dir)
+    saved_envs_dir = trained_source_dir(run_dir)
+    manifest_path = saved_envs_dir / "__init__.py"
+    manifest = _read_saved_manifest(manifest_path, ("task_dict", "class_dict"))
+    try:
+        class_name = manifest["task_dict"][task_name][0]
+        class_location = manifest["class_dict"][class_name]
+    except KeyError as error:
+        raise OriginalCfgError(
+            f"The class of task {task_name!r} is not declared in {manifest_path}"
+        ) from error
+    module_name = _absolute_module_name(class_location, manifest_path)
+    _require_module_file(module_name, saved_envs_dir, manifest_path)
+
+    # Every import of gym.envs comes from the run inside this block, so the
+    # caller has to build the environment there as well.
+    with _saved_env_imports(saved_envs_dir):
+        try:
+            task_class = getattr(importlib.import_module(module_name), class_name)
+        except (ImportError, AttributeError) as error:
+            raise OriginalCfgError(
+                f"Could not load {class_name} for task {task_name!r} from {run_dir}"
+            ) from error
+        yield task_class, env_cfg, train_cfg

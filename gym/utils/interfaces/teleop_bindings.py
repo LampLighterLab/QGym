@@ -76,8 +76,6 @@ class TeleopCommands:
 
         env.commands[:] = 0.0
         env.commands[:, 0] = 1.0  # seed forward velocity so motion is visible
-        if hasattr(env.cfg, "commands"):
-            env.cfg.commands.resampling_time = env.max_episode_length_s + 1
 
     def apply(self, action: str) -> None:
         """Apply one discrete press of ``action`` (see BINDINGS)."""

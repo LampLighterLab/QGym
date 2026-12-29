@@ -42,7 +42,6 @@ def test_topology_config_keeps_nominal_physics_and_fixed_frequency(graphs):
     assert cfg.domain_randomization.startup.link_mass_scale_range is None
     assert cfg.domain_randomization.episode.scale_ranges == {}
     assert cfg.terrain.static_friction == cfg.terrain.dynamic_friction == 1.0
-    assert not cfg.push_robots.toggle
     assert cfg.vsim_attributes.enable_graph_captures is graphs
 
 

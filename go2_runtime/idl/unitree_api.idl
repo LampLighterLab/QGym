@@ -1,0 +1,36 @@
+// Message layouts from github.com/unitreerobotics/unitree_ros2 (BSD-3-Clause).
+module unitree_api { module msg { module dds_ {
+  @final struct RequestIdentity_ {
+    long long id;
+    long long api_id;
+  };
+  @final struct RequestLease_ {
+    long long id;
+  };
+  @final struct RequestPolicy_ {
+    long priority;
+    boolean noreply;
+  };
+  @final struct RequestHeader_ {
+    RequestIdentity_ identity;
+    RequestLease_ lease;
+    RequestPolicy_ policy;
+  };
+  @final struct Request_ {
+    RequestHeader_ header;
+    string parameter;
+    sequence<octet> binary;
+  };
+  @final struct ResponseStatus_ {
+    long code;
+  };
+  @final struct ResponseHeader_ {
+    RequestIdentity_ identity;
+    ResponseStatus_ status;
+  };
+  @final struct Response_ {
+    ResponseHeader_ header;
+    string data;
+    sequence<octet> binary;
+  };
+}; }; };

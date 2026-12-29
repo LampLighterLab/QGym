@@ -27,7 +27,8 @@ fixes should remain separately reviewable.
 ## Repository Map
 
 - `gym/envs/base/`: backend contract, canonical `RobotLayout`, task lifecycle,
-  common robot logic, MuJoCo CPU/Warp, and VSim.
+  common robot logic, MuJoCo CPU/Warp, and VSim. The Architecture section of
+  `README_MUJOCO.md` shows how the task classes fit together.
 - `gym/envs/<task>/`: concrete robot/task implementations and their nested
   environment and runner configs.
 - `gym/utils/task_registry.py`: task construction, config derivation, backend
@@ -35,6 +36,8 @@ fixes should remain separately reviewable.
 - `learning/`: actors, critics, algorithms, runners, storage, normalization,
   and logging. `PPO2` plus `OnPolicyRunner` is the main on-policy path; other
   runners and critics include legacy and research code.
+- `go2_runtime/`: the C++ program that runs on the Go2's Jetson. It builds on its
+  own, has its own `CLAUDE.md`, and must not depend on the rest of the repository.
 - `scripts/`: training, playback, deterministic evaluation, fidelity probes,
   and campaign wrappers. `train.py` and `play.py` are the public entry points
   for every supported backend.
@@ -170,6 +173,13 @@ quaternion conversion, or contact routing requires a focused regression test.
   `TaskSkeleton.get_state()` divides named quantities by their configured
   scale; action assignment multiplies them back. Every named scaled quantity
   needs a matching `cfg.scaling` entry.
+- Whatever a legged policy needs on the robot, such as clocks, oscillators, and
+  histories, belongs in the task's `_pre_decimation_step` or
+  `_post_decimation_step`, marked `@on_robot` (`Go2Trot` is the example).
+  `RobotStep` runs the marked hooks without a simulation. A new remembered
+  quantity needs an entry in `robot_state`. Write observations as properties.
+- `step()` never changes commands or pushes robots. Training loops call
+  `env.randomize_commands_and_pushes()` between the rewards and the next observation.
 - Reward methods are named `_reward_<weight_name>`, return one value per
   environment, and are selected from nonzero runner-config weights. Supply an
   error whose ideal value is zero to `_sqrdexp`; reduce comparable per-joint
@@ -198,8 +208,13 @@ match the local module while improving touched code deliberately.
   as `MuJocoCPUBackend`, unless the task is an explicit API migration.
 - Avoid wildcard imports and `eval` in new code even where legacy code uses
   them. Use typed, direct imports and small helpers.
-- Add comments for non-obvious engine semantics, tensor aliasing/liveness, or
-  experiment rationale. Do not narrate obvious Python.
+- Code explains itself through names. Rename or split a function instead of
+  describing it, and write no docstrings in new code. A one-line comment is for a
+  fact that the code cannot show, such as an engine's behavior.
+- Keep one path. When something is proven better, replace the old way instead of
+  adding a flag, and delete what nothing uses.
+- Keep one straight line of task classes. Extend the class or its `step()` hooks;
+  do not add a parallel hierarchy or implement the same thing in two places.
 - Never commit generated checkpoints, logs, W&B data, licenses, local wheels,
   or caches. New or modified files must stay within 100 KiB, except for
   `uv.lock`, which records the required dependency graph. Hooks and CI enforce
@@ -276,17 +291,17 @@ local gates before handoff.
   `MIGRATION_HISTORY.md`, leaving their open items in the plan. Both must stay
   below the 100 KiB file limit.
 - Keep `AGENTS.md` limited to durable repository-wide rules.
-- Keep `.agents/skills/` procedural and source-linked. Avoid hard-coded branch
-  heads, pass counts, performance numbers, or open/closed statuses that can be
-  discovered from current sources.
+- Keep `.agents/skills/` short and procedural. Point to this file or the README
+  instead of repeating them, and leave out branch heads, pass counts, performance
+  numbers and statuses that the sources show. Claude Code reads the same skills
+  through links in `.claude/skills/`; add a link for a new one.
 - Use git history for failure archaeology. Convert a historical lesson into a
   test or invariant instead of maintaining another volatile chronology.
 
 Repository skills:
 
-- `q2-development-environment`: uv, `.venv`, platforms, GPU/VSim setup.
-- `q2-backend-development`: backend contracts, canonical mapping, state/reset.
-- `q2-task-authoring`: assets, configs, tasks, registration, smoke validation.
-- `q2-rl-development`: observations, rewards, PPO/storage/normalization changes.
-- `q2-train-and-evaluate`: training, resume, playback, controlled evaluation.
-- `q2-testing-and-debugging`: test selection, discriminating probes, regressions.
+- `q2-backend-development`: change or add a physics engine.
+- `q2-task-authoring`: robots, tasks, step hooks, configs, registration.
+- `q2-rl-development`: observations, rewards, commands, algorithms, runners.
+- `q2-train-and-evaluate`: training, playback, evaluation, export to the Go2.
+- `q2-testing-and-debugging`: tests, diagnosis, setup problems.

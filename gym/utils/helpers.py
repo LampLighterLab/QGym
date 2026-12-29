@@ -31,6 +31,7 @@
 # Copyright (c) 2021 ETH Zurich, Nikita Rudin
 
 import os
+from pathlib import Path
 import numpy as np
 import random
 import torch
@@ -97,11 +98,15 @@ def get_load_path(name, load_run=-1, checkpoint=-1):
     return load_path
 
 
+def newest_checkpoint_time(run_dir):
+    return max(map(os.path.getmtime, Path(run_dir).glob("model_*.pt")), default=0)
+
+
 def select_run(root, load_run):
     try:
         runs = sorted(
             os.listdir(root),
-            key=lambda x: os.path.getctime(os.path.join(root, x)),
+            key=lambda x: newest_checkpoint_time(os.path.join(root, x)),
         )
         if "exported" in runs:
             runs.remove("exported")

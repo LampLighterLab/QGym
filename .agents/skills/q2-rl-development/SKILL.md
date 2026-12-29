@@ -1,101 +1,38 @@
 ---
 name: q2-rl-development
-description: Design, implement, or review Q2 reinforcement-learning behavior, including observations, actions, rewards, PPO2, SAC, actors and critics, storage, normalization, runner data flow, and tuning methodology. Use for changes under learning/, reward or observation code in task classes, algorithm hyperparameters, network architecture, rollout geometry, inference, checkpoint state, or training-quality claims.
+description: Change Q2 observations, rewards, commands, PPO2, SAC, networks, storage, normalization, or runners, or judge a training-quality claim. Use for learning/ and for reward or observation code in tasks.
 ---
 
 # Q2 RL Development
 
-Read `AGENTS.md`, the selected task and runner config, the active runner and
-algorithm, and their focused tests. Confirm which configured class names are
-actually instantiated; the tree includes legacy and experimental paths.
-
-## Trace data before editing
-
-For the main on-policy path, trace one update end to end:
-
-1. Actor/critic observation names are resolved from environment attributes.
-2. `TaskSkeleton.get_state()` divides named states by configured scales.
-3. The actor emits actions; runner assignment multiplies action states by
-   their scales.
-4. The environment steps the backend for its configured decimation.
-5. `DictStorage` records transitions for the collected temporal horizon.
-6. `PPO2` performs repeated optimizer minibatches without recounting the same
-   rollout as fresh normalization data.
-7. The logger records total and per-term episode metrics and checkpoints model,
-   optimizer, iteration, and normalization state.
-
-Do not infer behavior from a config field alone; find its consumer.
-
-## Observations and actions
-
-- Keep actor and critic observation lists explicit. Every listed attribute must
-  exist with stable shape; every scaled attribute needs a scaling entry.
-- Keep canonical joint/body order at the task boundary. Express semantic
-  subsets with cached `RobotLayout` group indices, not slices.
-- Keep inference deterministic: switch modules/normalizers to evaluation mode
-  and use clean observations. Noise belongs only in rollout collection.
-- Update observation statistics once per fresh rollout population. Freeze them
-  during repeated optimizer epochs, and save/load them with the policy.
-- Trace tensor provenance before adding validation. Validate external config
-  and public interface inputs, but trust tensors that the immediately preceding
-  internal code constructed to a known shape, dtype, and device. Do not recast
-  and then verify them before assignment; direct tensor operations already fail
-  when an internal invariant is wrong.
+Read the task's runner config, then the runner and algorithm that it names. The tree also
+holds old and experimental ones.
 
 ## Rewards
 
-- A nonzero runner-config weight selects `_reward_<name>`; zero weights should
-  remove unused computation. Each reward returns shape `[num_envs]`.
-- `_sqrdexp(error)` is maximized when `error == 0`. Write down the intended
-  optimum before coding; do not pass a raw target quantity whose optimum is
-  elsewhere.
-- Use means for comparable per-joint penalties so magnitude transfers across
-  robots. Use sums only when physical total magnitude is intended and tested.
-- Keep termination handling separate from ordinary weighted rewards.
-- When changing reward math, add a small test for its zero point, sign, scale,
-  shape, and boundary behavior before training.
+- Before coding, write down the input that gives the best reward. `_sqrdexp(error)` peaks
+  at zero, so give it an error, never a raw quantity.
+- Average over joints, so that weights carry over between robots.
+- Test the best value, sign, scale and shape before training.
 
-## Rollout and optimizer geometry
+## Training loop
 
-Treat these as separate controls:
+- The order is step, rewards, `env.randomize_commands_and_pushes()`, next observation,
+  resets. An action is then graded on the command that the policy saw. Every new training
+  loop needs that call; playback and evaluation must not make it.
+- Observations are divided by `cfg.scaling`, actions multiplied by it.
+- Noise belongs in rollouts only. Update normalizers once per rollout, freeze them while
+  optimizing, and save them with the policy.
+- `rollout_size` is the number of samples per update and, with `num_envs`, sets the time
+  horizon. `batch_size` is the optimizer's minibatch. Keep both horizon and samples equal
+  when comparing two runs.
+- Discounts come from horizons in seconds, so they change with the control frequency.
 
-- `rollout_batch_size`: total new transition samples collected per update;
-  together with `num_envs`, it determines consecutive steps per environment.
-- `batch_size`: optimizer minibatch size.
-- `max_gradient_steps`: number of actor/critic optimization steps.
+## Is it better?
 
-When comparing backends or configurations, hold temporal horizon and collected
-sample count constant unless that variable is the experiment. Equal minibatch
-size alone does not make two PPO experiments equivalent.
-
-Discount and GAE values may be derived from physical horizons and control dt.
-Re-run frequency conversion rather than editing derived values.
-
-## Resource-safe experiment evidence
-
-Local experiments, evaluation, and tests must follow `AGENTS.md`'s shared
-workstation memory limits and use `scripts/run_resource_limited.py`. Begin with
-one heavy worker and no overlapping heavy audits/tests. Confirm OS-enforced
-aggregate limits before running; record the complete-run peak and reserve 50%
-headroom before increasing concurrency. Preserve partial experiment evidence
-and investigate memory failures before restarting.
-
-## Evidence workflow
-
-1. State the proposed mechanism and a result that would falsify it.
-2. Predict direction and useful numeric bounds before running.
-3. Add a unit test for deterministic math, storage, normalization, inference,
-   or checkpoint behavior.
-4. Run same-seed, same-task, same rollout-geometry before/after experiments.
-5. Compare per-term rewards, episode duration/survival, action statistics,
-   losses/KL, throughput, and domain-relevant physical metrics. Do not select
-   only on aggregate reward or a viewer impression.
-6. Record failed or invalid experiments in `MIGRATION_PLAN.md` when they affect
-   the active campaign. Keep tuning changes numerically explicit and separate
-   from algorithm/refactor changes.
-
-Validate with focused learning tests and then:
-
-```bash
-uv run --frozen python -m pytest -q
-```
+1. Say what should improve and by how much, before running.
+2. Train the same seeds before and after, at least three each. Compare survival,
+   tracking error, effort and gait measures, not only the total reward.
+3. Report the spread between seeds. A difference inside it is not a result.
+4. When it is clearly better, make it the only path. Do not leave a flag.
+5. Keep tuning, algorithm changes and refactors in separate commits.

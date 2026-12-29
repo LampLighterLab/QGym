@@ -33,13 +33,13 @@ def test_action_rate_sums_one_step_and_normalized_two_step_costs(targets, expect
     assert task._reward_action_rate().item() == pytest.approx(expected)
 
 
-def test_reference_reward_tracks_actuated_joints_with_symmetric_error():
+def test_reference_reward_tracks_actuated_joints_with_symmetric_error(monkeypatch):
     task = Go2Trot.__new__(Go2Trot)
     task.cfg = Go2TrotCfg()
     # A passive joint and permuted actuators expose wrong joint routing.
     task.actuated_dof_indices = torch.tensor([2, 0])
     task.default_dof_pos = torch.tensor([[0.4, 10.0, -0.6]])
-    task.gait_reference = torch.tensor([[0.2, -0.1]])
+    monkeypatch.setattr(Go2Trot, "gait_reference", torch.tensor([[0.2, -0.1]]))
     task.scales = {"dof_pos": torch.tensor([2.0, 1.0, 0.5])}
     on_reference = torch.tensor([[0.3, -99.0, -0.4]])
 

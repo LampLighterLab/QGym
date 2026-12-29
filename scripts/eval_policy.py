@@ -95,12 +95,7 @@ def set_deterministic_basic_state(env):
             env.base_ang_vel[:] = quat_rotate_inverse(
                 env.base_quat, env.root_states[:, 10:13]
             )
-            env.projected_gravity[:] = quat_rotate_inverse(
-                env.base_quat, env.gravity_vec
-            )
             env.base_height = env.root_states[:, 2:3]
-        if hasattr(env, "dof_pos_obs"):
-            env.dof_pos_obs = env.dof_pos - env.default_dof_pos
 
         if hasattr(env, "phase"):
             env.phase.zero_()
@@ -109,8 +104,6 @@ def set_deterministic_basic_state(env):
             if hasattr(env, "phase_frequency"):
                 low, high = map(float, env.cfg.control.gait_freq)
                 env.phase_frequency.fill_(0.5 * (low + high))
-            if hasattr(env, "_update_gait_reference"):
-                env._update_gait_reference()
             if hasattr(env, "_update_cmd_switch"):
                 env._update_cmd_switch()
 
@@ -338,11 +331,6 @@ def build(
         env_cfg.mujoco.njmax = int(mujoco_njmax)
     env_cfg.env.num_envs = num_envs
     env_cfg.init_state.reset_mode = reset_mode
-    # Keep the eval controlled: no pushes, fixed commands for the whole episode.
-    if hasattr(env_cfg, "push_robots"):
-        env_cfg.push_robots.toggle = False
-    if hasattr(env_cfg, "commands"):
-        env_cfg.commands.resampling_time = t_end + 10.0
     if control_at_sim_frequency:
         env_cfg.control.ctrl_frequency = env_cfg.control.desired_sim_frequency
     # reset_to_uniform runs one long episode; range-reset legged eval keeps the

@@ -225,7 +225,6 @@ def test_deploy_observations_and_targets_match_the_cpu_task():
     cfg = Go2TrotCfg()
     cfg.seed = 7
     cfg.env.num_envs = 1
-    cfg.push_robots.toggle = False
     cfg.domain_randomization.startup.contact_friction_range = None
     cfg.domain_randomization.startup.link_mass_scale_range = None
     cfg.domain_randomization.episode.scale_ranges = {}

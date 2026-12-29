@@ -72,6 +72,7 @@ def test_normalization_burn_in_respects_disabled_observation_noise(monkeypatch):
 
     runner.alg = SimpleNamespace(act=act, update_normalization=normalized.append)
     runner.env.step = lambda: runner.env.position.add_(2.0)
+    runner.env.randomize_commands_and_pushes = lambda: None
     runner.env.reset = lambda: resets.append(True)
     monkeypatch.setattr(torch, "randn", reject_sampling)
     runner.burn_in_normalization(n_iterations=2)

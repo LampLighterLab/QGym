@@ -99,6 +99,7 @@ class OffPolicyRunner(BaseRunner):
                     self.env.step()
                     # put reward integration here
                     self.update_rewards_dict(rewards_dict, step)
+                    self.env.randomize_commands_and_pushes()
                 total_rewards = torch.stack(
                     tuple(rewards_dict.sum(dim=0).values())
                 ).sum(0)
@@ -154,6 +155,7 @@ class OffPolicyRunner(BaseRunner):
                         self.env.step()
                         # put reward integration here
                         self.update_rewards_dict(rewards_dict, step)
+                        self.env.randomize_commands_and_pushes()
                     total_rewards = torch.stack(
                         tuple(rewards_dict.sum(dim=0).values())
                     ).sum(0)

@@ -28,7 +28,6 @@ def vsim_env():
     env_cfg.env.episode_length_s = 50
     env_cfg.seed = 0
     train_cfg.seed = 0
-    env_cfg.push_robots.toggle = False
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
     env = task_registry.make_env(
         "mini_cheetah", env_cfg, device="cuda:0", headless=True, backend="vsim"

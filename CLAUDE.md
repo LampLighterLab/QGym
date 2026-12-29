@@ -27,15 +27,4 @@ their code under `gym/` or `learning/`, where they can also demonstrate local
 usage; collect those explicitly with `pytest gym` or `pytest learning`.
 Hardware-specific groups are selected explicitly.
 
-## Current repository skills
-
-Load procedural guidance from `.agents/skills/`:
-
-| Skill | Use for |
-|---|---|
-| `q2-development-environment` | uv, Python, CUDA/Warp, macOS, or VSim setup |
-| `q2-backend-development` | backend contracts, state/reset, contacts, routing |
-| `q2-task-authoring` | robots, assets, configs, tasks, and registration |
-| `q2-rl-development` | observations, rewards, algorithms, and normalization |
-| `q2-train-and-evaluate` | training, resume, playback, and evaluation |
-| `q2-testing-and-debugging` | test selection, regressions, and diagnosis |
+The skills in `.claude/skills/` are links to `.agents/skills/`; edit them there.

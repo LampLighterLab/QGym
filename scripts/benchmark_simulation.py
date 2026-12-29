@@ -73,6 +73,10 @@ class Workload:
         self.env, self.backend = env, env._backend
         self.device, self.backend_label = env.device, backend_label
         self.task, self.seed, self.profile = task, seed, profile
+        # Before 2026-12-28, step() did this itself.
+        self.randomize_commands_and_pushes = getattr(
+            env, "randomize_commands_and_pushes", lambda: None
+        )
         self.all_mask = torch.ones(env.num_envs, device=env.device, dtype=torch.bool)
         self.masks = make_reset_schedule(
             "timeout" if profile == "task_timeout" else "none",
@@ -154,6 +158,7 @@ class Workload:
             else:
                 env.dof_pos_target.copy_(self.inputs[index % 32] * 0.1)
             env.step()
+            self.randomize_commands_and_pushes()
             env._reset_idx(mask)
 
     def close(self):

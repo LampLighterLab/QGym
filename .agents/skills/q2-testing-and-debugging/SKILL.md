@@ -1,123 +1,52 @@
 ---
 name: q2-testing-and-debugging
-description: Select, run, extend, and interpret Q2 tests and diagnose crashes, hangs, invalid physics, stale state, wrong rewards, or training anomalies. Use before claiming a change works, when pytest or a simulator fails, when CPU/Warp/VSim disagree, when adding a regression test, or when deciding what evidence is sufficient for backend, task, RL, or parity changes.
+description: Choose, run, or write Q2 tests, and diagnose install problems, crashes, hangs, wrong physics, stale state, or odd training results. Use before claiming that a change works.
 ---
 
 # Q2 Testing and Debugging
 
-Read `AGENTS.md`, `pyproject.toml`'s pytest settings, the failing code path,
-and the nearest test. Start with the cheapest experiment that distinguishes
-plausible causes; do not begin by tuning around the symptom.
+`AGENTS.md`, "Validation", lists the test commands and the evidence that each kind of
+change needs. On the shared workstation, run them through
+`python3 scripts/run_resource_limited.py run -- COMMAND`.
 
-## Enforce workstation resource limits
+## Prove a change
 
-Before local tests or diagnostic simulations, follow `AGENTS.md`'s workstation
-resource limits. Run them through `scripts/run_resource_limited.py` in the same
-`codex-workloads.slice` as experiments: aggregate 40 GiB RAM and 1 GiB swap,
-including descendants. Check host-visible jobs first and do not overlap heavy
-tests/audits with a heavy experiment worker. Stop below 12 GiB host MemAvailable.
-One complete representative worker run must establish peak memory before any
-concurrency increase, with at least 50% headroom. After a memory failure,
-investigate and reduce the workload before retrying. If aggregate OS enforcement
-is unavailable, report the limitation and do not launch. Verify limits using
-small bounded allocations rather than host memory exhaustion.
+- A skipped Warp or VSim test proves nothing about that backend. Say what ran.
+- For a refactor, record observations, states and rewards of every task with the same seed
+  before and after, for a few hundred steps, and compare them exactly. Explain every
+  difference.
+- For physics, test a predicted quantity such as energy, weight or impulse. A good-looking
+  gait is not evidence.
+- Average contact forces over some steps; a single one can be zero on a robot at rest.
+- Check values where they enter: configs, assets and engines. Do not re-check a tensor
+  that our own code has just built.
 
-The test commands below are the inner commands passed to
-`python3 scripts/run_resource_limited.py run -- ...` on this workstation.
+## Find a fault
 
-## Test entry points
+1. Reproduce it with a fixed task, backend and seed.
+2. Name the possible causes and the cheapest observation that separates them.
+3. Fix the source, not the symptom. No fallback, no `try/except`.
+4. Add a test that fails without the fix, and remove debug code.
 
-The default pytest suite is intentionally the unit suite:
+| Symptom | Look at |
+|---|---|
+| `nan` rewards at the start | normal until the first episodes end |
+| first Warp run prints nothing | kernels compile for minutes; check GPU activity |
+| "nefc overflow" on Warp | constraints are dropped; raise `cfg.mujoco.njmax` |
+| a reward or state never changes | the tensor was replaced or not refreshed in `step()` |
+| robot starts in the wrong pose, or jumps up | root reset order, or a start inside the ground |
+| contacts are zero, no termination | the post-constraint call, then body names |
+| robot limp | `disable_motors`, `disable_actions` |
+| policy learns an absurd posture | the input at which its reward peaks |
+| a config change does nothing | whether anything reads the field |
+| engines differ only after contact | drop, slide and impact tests without a policy |
 
-```bash
-uv run --frozen python -m pytest -q
-```
+## Setup problems
 
-Iterate with a focused file/node or expression:
+Setup is in `README_MUJOCO.md`. `pyproject.toml` and `uv.lock` are the only source of
+dependencies; use `uv sync --frozen` with the extras you need (`gpu`, `vsim`).
 
-```bash
-uv run --frozen python -m pytest tests/unit_tests/test_task_state_liveness.py -q
-uv run --frozen python -m pytest -q -k 'routing or reset'
-uv run --frozen python -m pytest gym -q
-uv run --frozen python -m pytest learning -q
-```
-
-Put cross-cutting backend, task, and full-stack tests under the configured
-`tests/unit_tests/` path. Colocate small deterministic tests with implementations
-under `gym/` or `learning/` when they do not require simulator/full-stack setup
-and also serve as a concise usage example. Bare pytest does not collect these
-colocated tests; run the relevant source root explicitly. Run licensed VSim
-tests separately:
-
-```bash
-bash scripts/run_vsim_tests.sh
-```
-
-A skip for unavailable CUDA, Warp, VSim, or a license is not proof for that
-backend. Record what executed.
-
-## Match evidence to the change
-
-- Backend metadata/state/reset: shared contract tests plus backend-specific
-  variants.
-- Cached/assembled state: task-level liveness tests, including partial and
-  floating-base reset placement.
-- Canonical routing: permutation sentinels, named one-hot actuation, and named
-  contact tests.
-- Physics: energy/invariant tests, analytic probes, and CPU/Warp lockstep.
-- Contacts: force frame/direction, body routing, weight support, impact
-  impulse, and termination tests; do not compare only instantaneous peaks
-  across solver formulations.
-- Task/config: registry, shapes, scale round trips, asset limits/inertias, and
-  a tiny CPU smoke train.
-- RL/normalization/storage: deterministic unit tests, clean inference, save/
-  load state, then controlled curves and per-term metrics.
-
-## Triage known failure families
-
-- Startup reward means are NaN but tensors are finite: wait for completed
-  episodes before diagnosing the logger.
-- First Warp run is silent: inspect traceback/GPU activity for JIT compilation
-  before treating it as a hang.
-- Task registration fails: import `gym.envs`; the fail-fast traceback identifies
-  the broken declared class or config. Then run the registry manifest test.
-- State/reward frozen on Warp: inspect cached tensor identity and values across
-  steps; assembled public tensors must refresh in `step()`, not getters.
-- Floating base resets at the wrong pose: verify DOF reset does not clobber a
-  pending public root-state write.
-- Contacts are zero or termination never fires: verify the post-constraint
-  force computation, canonical body routing, force frame, and threshold.
-- Body/foot missing: compare URDF links, `RobotLayout`, and engine-native body
-  names; fixed-body fusing or a bad mapping is likely.
-- Joint limits are huge: verify the URDF limit tags and Q2's explicit parser.
-- Reward optimizes the wrong posture: state what input makes each `_sqrdexp`
-  argument zero and test that point.
-- Config change does nothing: find the actual consumer. Remove stale fields
-  rather than preserving configuration that no supported backend implements.
-- CPU and Warp match but VSim differs only after contact: use policy-free
-  step/drop/impact/slide probes before blaming observations or PPO.
-
-## Debugging discipline
-
-1. Reproduce with exact task/backend/device/seed/config and save the traceback
-   or artifact.
-2. State competing mechanisms and the observation that would separate them.
-3. Inspect current code and git history for the path; do not trust a dated
-   failure-chronicle status.
-4. Add temporary instrumentation narrowly; do not hide failures with a
-   fallback or `try/except` bandage.
-5. Fix the source and add a regression that fails without the fix.
-6. Run the focused test, full unit gate, relevant optional-backend tests, and
-   Ruff. Remove debug flags and temporary prints.
-7. Update `MIGRATION_PLAN.md` if the finding invalidates or advances campaign
-   evidence.
-
-Test meaningful contracts rather than defensive restatements. Before adding a
-type, shape, dtype, or device guard, trace where the value was produced. Keep a
-guard and focused test at an external/config/backend boundary; if the same
-internal path just constructed the value correctly, consume it directly and
-let the operation fail naturally if that invariant is broken.
-
-GitHub CI runs the uv-managed portable and colocated suites and Ruff; see
-`.github/workflows/unit_tests.yml`. Local validation remains required for
-Warp, licensed VSim, and training-quality evidence beyond the CPU smoke tests.
+- Wrong interpreter: `uv run --frozen python --version` must say 3.11.
+- No CUDA: check `nvidia-smi` and `torch.cuda.is_available()`. Never add a CPU fallback.
+- VSim license or loader errors: `thirdparty/README.md`. Never print the license.
+- macOS viewer: needs `mjpython`, or use `--headless`.

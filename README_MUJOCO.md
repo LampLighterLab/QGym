@@ -584,17 +584,127 @@ uv run scripts/train.py [OPTIONS]
 
 ## Architecture
 
-```
-SimBackend (ABC)
-    ├── MuJocoWarpBackend   ← GPU (Linux + CUDA)
-    ├── MuJocoCPUBackend    ← CPU (all platforms)
-    └── VSimBackend         ← optional licensed GPU backend
+A task such as `go2trot` is **one Python object**. Its classes form a straight line, and
+each one adds to the one before:
 
-BaseTask
-    ├── FixedRobot          ← pendulum, cartpole
-    └── LeggedRobot         ← mini_cheetah, humanoid
-         └── ConcreteTask   ← rewards, observations
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart TB
+    skeleton["<b>TaskSkeleton</b><br/>episodes, time-outs,<br/>reading and writing attributes by name"]
+    base["<b>BaseTask</b><br/>simulates any robot: control step, motors,<br/>joint resets, joint rewards, randomization"]
+    legged["<b>LeggedRobot</b><br/>free base and feet: base state, commands,<br/>pushes, tracking rewards"]
+    small["<b>Pendulum, Cartpole</b><br/>rewards"]
+    trot["<b>Go2Trot</b><br/>gait clock, trot rewards"]
+    others["<b>Go2, MiniCheetah,<br/>MIT_Humanoid, ...</b><br/>rewards, task details"]
+    backend["<b>SimBackend</b><br/>MuJoCo CPU, Warp or VSim"]
+
+    skeleton --> base
+    base --> legged & small
+    legged --> trot & others
+    base -. "holds" .-> backend
+
+    classDef training fill:#dbeafe,stroke:#1d4ed8,color:#111827
+    classDef physics fill:#f3f4f6,stroke:#6b7280,color:#111827
+    class skeleton,base,legged,small,trot,others training
+    class backend physics
 ```
+
+### One control step, in simulation and on the robot
+
+`BaseTask.step()` is one control step. A task changes it by filling in hooks. Rewards, new
+commands, pushes and resets come after it, from the runner. The real robot runs the same
+cycle without the simulation (grey): only the hooks marked `@on_robot`, the actor's
+observations and the actor (green).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart LR
+    subgraph simulation["Training: BaseTask.step() and the runner"]
+        direction TB
+        pre["<b>_pre_decimation_step</b><br/>actions to joint targets"]
+        subgraph physics["every physics step"]
+            direction TB
+            preTorque["<b>_pre_compute_torques</b>"] --> torque["_compute_torques"] --> engine["backend.step"] --> postPhysics["<b>_post_physics_step</b>"]
+        end
+        counters["step counter, target history"]
+        post["<b>_post_decimation_step</b><br/>clocks, histories"]
+        runner["runner: rewards, new commands,<br/>pushes, resets"]
+        actor["observations, actor"]
+        pre --> physics --> counters --> post --> runner --> actor
+    end
+
+    subgraph robot["Real robot: RobotStep"]
+        direction TB
+        rpre["<b>_pre_decimation_step</b><br/>actions to joint targets"]
+        real["motor drivers, real world,<br/>sensors"]
+        rpost["<b>_post_decimation_step</b><br/>clocks, histories"]
+        remote["new command from the remote"]
+        ractor["observations, actor"]
+        rpre --> real --> rpost --> remote --> ractor
+    end
+
+    simulation ~~~ robot
+
+    classDef both fill:#d1fae5,stroke:#047857,color:#111827
+    classDef hook fill:#dbeafe,stroke:#1d4ed8,color:#111827
+    classDef physical fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef layer fill:none,stroke:#9ca3af
+    class pre,post,actor,rpre,rpost,ractor both
+    class preTorque,postPhysics hook
+    class torque,engine,counters,runner,real,remote physical
+    class simulation,robot,physics layer
+```
+
+Bold names are hooks. After the actor, the cycle starts again at the top.
+
+`step()` never changes a command or pushes a robot. A training loop calls
+`env.randomize_commands_and_pushes()` after the rewards, so an action is graded on the
+command that the policy saw. `scripts/play.py` and the evaluations do not call it: their
+commands come from the keyboard or the script.
+
+```python
+class Go2Trot(LeggedRobot):
+    robot_state = LeggedRobot.robot_state + ["phase", "phase_frequency"]
+
+    @property
+    def phase_obs(self):
+        return torch.cat((torch.sin(self.phase), torch.cos(self.phase)), 1)
+
+    @on_robot
+    def _post_decimation_step(self):
+        self.phase.add_(...)
+```
+
+- **`@on_robot`** marks a hook that the robot needs. Without it, the hook runs in simulation
+  only. `go2d` can run the two `decimation` hooks. Marking another one, such as
+  `_pre_compute_torques`, is an error until `go2d` supports it.
+- **`robot_state`** lists the values that the robot must remember between steps. It starts
+  with the values from `_init_buffers()`.
+- **Observations are properties** where they can be, so they are never out of date, also
+  right after a reset. The robot computes the ones that the actor uses.
+- **Commands arrive after `_post_decimation_step`.** A marked hook that needs them, such as
+  a gait clock that follows the commanded speed, is a `_pre_decimation_step`.
+- On the robot only the names in `robot_inputs`, `robot_state` and `robot_constants` exist.
+  If a marked hook or an observation reads anything else, such as `contact_forces`, the
+  export fails. It also fails if the exported file does not reproduce a simulated run, for
+  example because a hook is not marked.
+
+`RobotStep` in `gym/envs/base/robot_step.py` is this cycle, and `scripts/export_policy.py`
+writes it to a file for `go2_runtime`.
+
+### Where to put something new
+
+| New | Put it in |
+|---|---|
+| a clock, a history or a filter that the policy needs | `_post_decimation_step` or `_pre_decimation_step` of the task, marked `@on_robot`, with its values in `robot_state` |
+| an observation | a property of the task, and its name in the runner config |
+| a reward, and values that only rewards use | `_reward_<name>` in the task, and its weight in the runner config |
+| how a task samples commands or starts an episode | extend `_resample_commands()` or `_reset_system()` in the task |
+| something every legged robot needs | `LeggedRobot` |
+| something every robot needs | `BaseTask` |
+| anything specific to a physics engine | its backend, never a task |
+
+### Backends
 
 `--backend` selects the engine, and the engine decides the device:
 
@@ -781,7 +891,7 @@ Follow these rules when defining it:
    the actuated subset here rather than in `control.actuated_joint_names`.
 3. Define task semantics as groups of exact names. Groups may overlap, but
    every member must exist in the corresponding canonical list. A
-   `LeggedRobot` needs a `feet` body group; a `FixedRobot` does not.
+   `LeggedRobot` needs a `feet` body group; a fixed-base `BaseTask` does not.
 4. Treat the canonical order as part of the policy/checkpoint interface. Keep
    it stable across asset changes and update `version` when deliberately
    changing its order or meaning.
@@ -860,9 +970,10 @@ Q2/
 │   │   │   ├── mujoco_backend_base.py   ← shared MuJoCo setup logic
 │   │   │   ├── mujoco_cpu_backend.py    ← CPU backend (mj_step loop)
 │   │   │   ├── mujoco_warp_backend.py   ← GPU backend (mujoco_warp)
-│   │   │   ├── base_task.py             ← base task class
-│   │   │   ├── fixed_robot.py           ← fixed-base robot task
-│   │   │   └── legged_robot.py          ← floating-base robot task
+│   │   │   ├── task_skeleton.py         ← named attributes, episode bookkeeping
+│   │   │   ├── base_task.py             ← simulates any robot
+│   │   │   ├── legged_robot.py          ← adds a free base and feet
+│   │   │   └── robot_step.py            ← the part that also runs on the robot
 │   │   ├── mini_cheetah/                ← mini cheetah tasks + configs
 │   │   └── mit_humanoid/                ← humanoid tasks + configs
 │   └── utils/

@@ -2,26 +2,14 @@ from math import sqrt
 import torch
 import numpy as np
 
-from gym.envs.base.fixed_robot import FixedRobot
+from gym.envs.base.base_task import BaseTask
 from gym.utils.sampling import masked_update
 
 
-class Pendulum(FixedRobot):
-    def _init_buffers(self):
-        super()._init_buffers()
-        self.dof_pos_obs = torch.zeros(self.num_envs, 2, device=self.device)
-
-    def _post_decimation_step(self):
-        super()._post_decimation_step()
-        self.dof_pos_obs = torch.cat([self.dof_pos.sin(), self.dof_pos.cos()], dim=1)
-
-    def _reset_system(self, reset_mask):
-        super()._reset_system(reset_mask)
-        masked_update(
-            self.dof_pos_obs,
-            torch.cat([self.dof_pos.sin(), self.dof_pos.cos()], dim=1),
-            reset_mask,
-        )
+class Pendulum(BaseTask):
+    @property
+    def dof_pos_obs(self):
+        return torch.cat([self.dof_pos.sin(), self.dof_pos.cos()], dim=1)
 
     def _check_terminations_and_timeouts(self):
         super()._check_terminations_and_timeouts()

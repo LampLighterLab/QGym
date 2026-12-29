@@ -91,6 +91,7 @@ class OnPolicyRunner(BaseRunner):
                         self.env.step()
                         # put reward integration here
                         self.update_rewards_dict(rewards_dict, step)
+                        self.env.randomize_commands_and_pushes()
 
                     total_rewards = torch.stack(
                         tuple(rewards_dict.sum(dim=0).values())
@@ -146,6 +147,7 @@ class OnPolicyRunner(BaseRunner):
             actions = self.alg.act(actor_obs)
             self.set_actions(self.actor_cfg["actions"], actions)
             self.env.step()
+            self.env.randomize_commands_and_pushes()
             actor_obs = self.get_noisy_obs(
                 self.actor_cfg["obs"], self.actor_cfg["noise"]
             )

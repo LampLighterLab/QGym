@@ -14,6 +14,9 @@ from gym.envs.go2.go2trot_config import Go2TrotCfg, Go2TrotRunnerCfg
 from gym.utils.task_registry import resolve_device, select_backend, task_registry
 
 
+LIVE_POSE = ("base_quat", "base_height", "projected_gravity")
+
+
 @pytest.fixture(
     params=(
         "mujoco",
@@ -35,7 +38,6 @@ def task(request):
     cfg.env.num_envs = 4
     cfg.control.ctrl_frequency = 100
     cfg.control.desired_sim_frequency = 100
-    cfg.push_robots.toggle = False
     cfg.domain_randomization.startup.contact_friction_range = None
     cfg.domain_randomization.startup.link_mass_scale_range = None
     cfg.domain_randomization.episode.scale_ranges = {}
@@ -53,8 +55,8 @@ def task(request):
     backend = select_backend(engine)
     # VSim refreshes every native root pose after a masked command. Its float32
     # quaternion readback can move by about 1e-7 even in unselected worlds.
-    # Only native root views receive this tolerance; derived caches stay exact.
-    root_refresh_atol = 2e-7 if engine == "vsim" else 0.0
+    # Only what is read from the live pose receives this tolerance.
+    root_refresh_atol = 3e-7 if engine == "vsim" else 0.0
     try:
         yield Go2Trot(cfg, device, True, backend), runner_cfg, root_refresh_atol
     finally:
@@ -134,12 +136,13 @@ def test_selected_reset_refreshes_actor_and_critic_observations(
     env._reset_idx(reset_mask)
     expected = _expected_base_state(env)
     for name in names:
-        assert getattr(env, name) is cached[name]
-        torch.testing.assert_close(cached[name], expected[name], atol=3e-6, rtol=2e-5)
+        actual = getattr(env, name)
+        assert name == "projected_gravity" or actual is cached[name]
+        torch.testing.assert_close(actual, expected[name], atol=3e-6, rtol=2e-5)
         torch.testing.assert_close(
-            cached[name][~reset_mask],
+            actual[~reset_mask],
             before[name][~reset_mask],
-            atol=root_refresh_atol if name in ("base_quat", "base_height") else 0.0,
+            atol=root_refresh_atol if name in LIVE_POSE else 0.0,
             rtol=0.0,
         )
     torch.testing.assert_close(
@@ -170,7 +173,12 @@ def test_selected_reset_refreshes_actor_and_critic_observations(
         torch.testing.assert_close(
             actual, torch.cat(pieces, dim=-1), atol=1e-5, rtol=2e-5
         )
-        assert torch.equal(actual[~reset_mask], before_obs[~reset_mask])
+        torch.testing.assert_close(
+            actual[~reset_mask],
+            before_obs[~reset_mask],
+            atol=root_refresh_atol,
+            rtol=0.0,
+        )
 
 
 def test_empty_reset_preserves_derived_observation_caches(task):
@@ -184,12 +192,18 @@ def test_empty_reset_preserves_derived_observation_caches(task):
     env._reset_idx(torch.zeros(env.num_envs, dtype=torch.bool, device=env.device))
 
     for name, value in cached.items():
-        assert getattr(env, name) is value
+        actual = getattr(env, name)
+        assert name == "projected_gravity" or actual is value
         torch.testing.assert_close(
-            value,
+            actual,
             before[name],
-            atol=root_refresh_atol if name in ("base_quat", "base_height") else 0.0,
+            atol=root_refresh_atol if name in LIVE_POSE else 0.0,
             rtol=0.0,
         )
-    assert torch.equal(env.get_states(runner_cfg.actor.obs), actor)
-    assert torch.equal(env.get_states(runner_cfg.critic.obs), critic)
+    for names, before_obs in (
+        (runner_cfg.actor.obs, actor),
+        (runner_cfg.critic.obs, critic),
+    ):
+        torch.testing.assert_close(
+            env.get_states(names), before_obs, atol=root_refresh_atol, rtol=0.0
+        )

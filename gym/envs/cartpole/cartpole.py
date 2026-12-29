@@ -1,9 +1,9 @@
 import torch
 
-from gym.envs.base.fixed_robot import FixedRobot
+from gym.envs.base.base_task import BaseTask
 
 
-class Cartpole(FixedRobot):
+class Cartpole(BaseTask):
     def _init_buffers(self):
         super()._init_buffers()
         n_envs = self.num_envs

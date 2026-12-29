@@ -96,6 +96,7 @@ class MyRunner(OnPolicyRunner):
                         self.env.step()
                         # put reward integration here
                         self.update_rewards_dict(rewards_dict, step)
+                        self.env.randomize_commands_and_pushes()
                     else:
                         # catch and reset failed envs
                         self.reset_envs()

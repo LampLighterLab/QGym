@@ -184,7 +184,6 @@ def _build_randomized_task(
     runner_cfg = MiniCheetahRunnerCfg()
     cfg.env.num_envs = 4
     cfg.seed = 17
-    cfg.push_robots.toggle = False
     if reset_mode is not None:
         cfg.init_state.reset_mode = reset_mode
     cfg.domain_randomization.startup.contact_friction_range = contact_friction
@@ -466,7 +465,6 @@ def test_go2trot_sparse_reset_mask_isolates_task_and_gait_buffers():
     runner_cfg = Go2TrotRunnerCfg()
     cfg.env.num_envs = 4
     cfg.seed = 17
-    cfg.push_robots.toggle = False
     cfg.domain_randomization.startup.contact_friction_range = None
     cfg.domain_randomization.startup.link_mass_scale_range = None
     task_registry.convert_frequencies_to_params(cfg, runner_cfg)

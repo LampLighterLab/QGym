@@ -62,7 +62,6 @@ def test_go2trot_root_velocity_observations_match_native_body_frame(engine):
     cfg.env.num_envs = 2
     cfg.control.ctrl_frequency = 100
     cfg.control.desired_sim_frequency = 100
-    cfg.push_robots.toggle = False
     cfg.init_state.reset_mode = "reset_to_basic"
     cfg.init_state.pos = [0.0, 0.0, 3.0]
     cfg.domain_randomization.startup.contact_friction_range = None

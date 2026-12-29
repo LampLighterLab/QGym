@@ -35,9 +35,6 @@ def _build_env(backend: str):
     env_cfg.env.episode_length_s = 50  # no timeout-driven resets during the test
     env_cfg.seed = 0
     train_cfg.seed = 0
-    # Pushes write into the task's cached root_states from the task side and
-    # would update a frozen tensor, masking exactly the bug we test for.
-    env_cfg.push_robots.toggle = False
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
 
     return task_registry.make_env("mini_cheetah", env_cfg, backend=backend)
@@ -105,7 +102,6 @@ def _build_env_reset_to_basic(backend: str, base_z: float):
     env_cfg, train_cfg = deepcopy(task_registry.get_cfgs("mini_cheetah"))
     env_cfg.env.num_envs = 4
     env_cfg.env.episode_length_s = 50
-    env_cfg.push_robots.toggle = False
     env_cfg.init_state.reset_mode = "reset_to_basic"
     env_cfg.init_state.pos = [0.0, 0.0, base_z]
     env_cfg.seed = 0
