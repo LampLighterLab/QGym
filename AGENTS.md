@@ -208,8 +208,13 @@ match the local module while improving touched code deliberately.
   as `MuJocoCPUBackend`, unless the task is an explicit API migration.
 - Avoid wildcard imports and `eval` in new code even where legacy code uses
   them. Use typed, direct imports and small helpers.
-- Add comments for non-obvious engine semantics, tensor aliasing/liveness, or
-  experiment rationale. Do not narrate obvious Python.
+- Code explains itself through names. Rename or split a function instead of
+  describing it, and write no docstrings in new code. A one-line comment is for a
+  fact that the code cannot show, such as an engine's behavior.
+- Keep one path. When something is proven better, replace the old way instead of
+  adding a flag, and delete what nothing uses.
+- Keep one straight line of task classes. Extend the class or its `step()` hooks;
+  do not add a parallel hierarchy or implement the same thing in two places.
 - Never commit generated checkpoints, logs, W&B data, licenses, local wheels,
   or caches. New or modified files must stay within 100 KiB, except for
   `uv.lock`, which records the required dependency graph. Hooks and CI enforce
@@ -286,17 +291,17 @@ local gates before handoff.
   `MIGRATION_HISTORY.md`, leaving their open items in the plan. Both must stay
   below the 100 KiB file limit.
 - Keep `AGENTS.md` limited to durable repository-wide rules.
-- Keep `.agents/skills/` procedural and source-linked. Avoid hard-coded branch
-  heads, pass counts, performance numbers, or open/closed statuses that can be
-  discovered from current sources.
+- Keep `.agents/skills/` short and procedural. Point to this file or the README
+  instead of repeating them, and leave out branch heads, pass counts, performance
+  numbers and statuses that the sources show. Claude Code reads the same skills
+  through links in `.claude/skills/`; add a link for a new one.
 - Use git history for failure archaeology. Convert a historical lesson into a
   test or invariant instead of maintaining another volatile chronology.
 
 Repository skills:
 
-- `q2-development-environment`: uv, `.venv`, platforms, GPU/VSim setup.
-- `q2-backend-development`: backend contracts, canonical mapping, state/reset.
-- `q2-task-authoring`: assets, configs, tasks, registration, smoke validation.
-- `q2-rl-development`: observations, rewards, PPO/storage/normalization changes.
-- `q2-train-and-evaluate`: training, resume, playback, controlled evaluation.
-- `q2-testing-and-debugging`: test selection, discriminating probes, regressions.
+- `q2-backend-development`: change or add a physics engine.
+- `q2-task-authoring`: robots, tasks, step hooks, configs, registration.
+- `q2-rl-development`: observations, rewards, commands, algorithms, runners.
+- `q2-train-and-evaluate`: training, playback, evaluation, export to the Go2.
+- `q2-testing-and-debugging`: tests, diagnosis, setup problems.

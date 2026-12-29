@@ -153,7 +153,7 @@ Hang the robot in a harness for the rest and keep the power button in reach.
 6. While it stands, hold the left stick half forward and switch the remote off. Then look
    at `remote` in the log. Do not walk without the harness before this is clear.
 7. Start `go2d` with a policy and check the slowest step that it prints. Then press A and
-   Y and walk slowly.
+   Y and walk slowly, forward and turning first; sideways is where our policies fall.
 
 This answers our open questions: whether `vui_service` is the voice, whether
 switches survive a restart, whether the 20 ms cutoff is real, what a lost remote looks

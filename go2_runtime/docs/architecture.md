@@ -190,11 +190,30 @@ Nothing has run on the robot. In order:
 | | Step | Where | Open questions |
 |---|---|---|---|
 | 1 | List and silence the services, from a PC. Low risk, and the likely fix for the random talking | `go2ctl` is ready | Is `vui_service` the voice? Do switches survive a restart? |
-| 2 | Build on the Jetson and do the harness session in [go2.md](go2.md) | ready | Is the 20 ms cutoff real? What does a lost remote look like? How long does a policy step take? |
-| 3 | Damp when the remote is lost | `src/controller` | needs the answer from step 2 |
-| 4 | Sit down when the motors are hot or the battery is low | `src/controller` | At which values? |
-| 5 | Walk without the harness, slowly | | |
-| 6 | Remove the old Python deployment | QGym `go2_deploy/`, `README_DEPLOY.md` | |
-| 7 | Start at boot, and start and stop from the remote | `src/go2d.cpp` and a system service on the Jetson | |
-| 8 | Decide which other services to switch off, such as updates and the app link | `src/service` | Does anything we need depend on them? |
-| 9 | Self-calibration while running | not designed. The policy would have to take the calibrated values as inputs, so it starts in the environment | What is calibrated, and how? |
+| 2 | Build on the Jetson and run the tests there | ready | Does it build with GCC 9? |
+| 3 | Choose the policy: train at least three seeds, compare them, walk the best one in the simulator | QGym, `tools/simulate.py` | |
+| 4 | The harness session in [go2.md](go2.md) | ready | Is the 20 ms cutoff real? What does a lost remote look like? How long does a policy step take? |
+| 5 | Damp when the remote is lost | `src/controller` | needs the answer from step 4 |
+| 6 | Show motor temperature and battery in the status line | `src/go2d.cpp` | |
+| 7 | Short, slow walks without the harness, with someone watching the status line | | How long is the delay from target to motion? Are the logged torques right? |
+| 8 | Sit down when the motors are hot or the battery is low | `src/controller` | At which values? The logs from step 7 show what is normal |
+| 9 | Remove the old Python deployment | QGym `go2_deploy/`, `README_DEPLOY.md` | |
+| 10 | Train for speed, and with the measured delay | QGym | |
+| 11 | Start at boot, and start and stop from the remote | `src/go2d.cpp` and a system service on the Jetson | |
+| 12 | Decide which other services to switch off, such as updates and the app link | `src/service` | Does anything we need depend on them? |
+| 13 | Self-calibration while running | not designed. The policy would have to take the calibrated values as inputs, so it starts in the environment | What is calibrated, and how? |
+
+### What the simulators say about the policies
+
+Measured on 2026-12-28 with nine Go2Trot seeds (two or three of them for the disturbances),
+on flat ground without pushes, 200 robots per command for 10 s:
+
+- **No need to retrain before the first session.** Computing torques at 500 Hz instead of
+  training's 50 Hz, a 10 ms delay, joint zeros that are off by 0.05 rad, a tilted IMU
+  (3 degrees), 20 % weaker gains and slippery ground (friction 0.3) each made at most 3 %
+  of the robots fall at up to 2 m/s forward.
+- **Sideways is the weak direction.** At 0.4 m/s one seed fell in 60 % of the runs with a
+  10 ms delay, another in 40 % with 20 ms. Walk forward and turn first.
+- **Seeds differ a lot**: asked for 1 m/s they walk at 0.64 to 0.91 m/s.
+- **All of them are slow, and that comes from training**, not from the robot program:
+  Unitree's simulator and ours agree.

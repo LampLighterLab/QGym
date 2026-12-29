@@ -1,107 +1,45 @@
 ---
 name: q2-train-and-evaluate
-description: Run, resume, inspect, play back, benchmark, and evaluate Q2 policies with MuJoCo CPU, MuJoCo Warp, or optional VSim. Use for training commands, CLI overrides, W&B, log and checkpoint discovery, deterministic inference, cross-backend transfer, fidelity probes, hardware-oriented scorecards, campaign evidence, or diagnosing whether two runs are comparable.
+description: Train, resume, play, evaluate, benchmark, or export Q2 policies, find runs and checkpoints, or prepare a Go2 policy for the robot with go2_runtime.
 ---
 
 # Q2 Train and Evaluate
 
-Read `AGENTS.md`, `scripts/train.py --help`, the selected task config,
-and the relevant evaluation script. Use current CLI help rather than a copied
-flag list; this workflow changes during active tuning.
-
-## Enforce workstation resource limits
-
-Follow the local workstation resource rules in `AGENTS.md` before any training,
-simulation, benchmark, evaluation, or audit. Use the shared
-`codex-workloads.slice` through `scripts/run_resource_limited.py`; verify the
-aggregate 40 GiB RAM / 1 GiB swap cap and host-visible existing jobs first.
-Start one heavy worker, with no overlapping tests or other experiments across
-agents. Stop if host MemAvailable falls below 12 GiB. Measure a representative
-complete worker peak and reserve at least 50% headroom before increasing
-concurrency. A memory failure requires investigation and a smaller workload,
-not an unchanged retry. Record limits, concurrency, and peak memory with runs.
-Do not launch if OS-enforced aggregate limits cannot be verified.
-
-The training/evaluation commands below are the inner commands passed to
-`python3 scripts/run_resource_limited.py run -- ...` on this workstation.
-
-## Prepare a controlled run
-
-Record before execution:
-
-- commit and dirty-worktree state;
-- task, backend, device, seed, environment count, control/sim frequency;
-- `rollout_batch_size`, optimizer `batch_size`, gradient steps, and iterations;
-- config/CLI overrides and whether W&B is enabled;
-- the predicted outcome or acceptance threshold.
-
-Do not compare results with unequal temporal rollout horizons unless rollout
-horizon is the independent variable.
+On the shared workstation, run everything heavy through the guard described in
+`AGENTS.md`: `python3 scripts/run_resource_limited.py run -- COMMAND`. It takes one job at
+a time and refuses to start next to a running training.
 
 ## Train
-
-Start with a CPU smoke run:
-
-```bash
-uv run --frozen scripts/train.py --task TASK --backend mujoco --num_envs 8 --max_iterations 2 --headless --disable_wandb
-```
-
-Use MuJoCo Warp only after CPU/unit correctness:
 
 ```bash
 uv run --frozen scripts/train.py --task TASK --backend warp --headless
 ```
 
-The first Warp run may compile kernels. Treat constraint-capacity warnings as
-physics failures, not log noise.
-
-Run VSim, which needs its licensed extra:
-
-```bash
-uv run scripts/train.py --task TASK --backend vsim --headless
-```
-
-Use `--disable_wandb` for local discriminators. Otherwise configure credentials
-through the documented user-local config or explicit CLI values; never commit
-them.
-
-## Resume and locate artifacts
-
-- Runs land below `logs/<experiment_name>/<timestamp>_<run_name>/` with
-  `model_<iteration>.pt`, source snapshots, and metrics.
-- Resolve a checkpoint through the same helpers the script uses; do not assume
-  lexicographic order equals the highest iteration.
-- Resume with explicit experiment/run/checkpoint inputs when reproducibility
-  matters. Confirm whether `--max_iterations` means a total or additional
-  budget in the current runner/script before scheduling a long run.
-- Loading for inference should restore model and normalization state, switch
-  to evaluation mode, and avoid optimizer loading unless resuming training.
+- `--backend` is `mujoco` (CPU), `warp` (GPU) or `vsim` (GPU, licensed, needs
+  `uv run --extra vsim`). Add `--disable_wandb` for trials.
+- Runs are saved in `logs/<experiment_name>/<time>_<run_name>/`, with a copy of the code.
+- With `--resume`, `--max_iterations` counts additional iterations.
+- Rewards print `nan` until the first episodes end. The first Warp run compiles for
+  minutes without output.
 
 ## Play and evaluate
 
-- Use `scripts/play.py` for interactive playback. MuJoCo Warp is
-  headless; use MuJoCo CPU for its passive viewer. VSim has its own viewer and
-  keyboard integration.
-- Use `scripts/eval_policy.py` for deterministic, artifact-producing policy
-  evaluation. Keep commands, reset distribution, seed, episode duration, and
-  environment count fixed across transfer cells.
-- Use `scripts/pendulum_fidelity.py` and
-  `scripts/mini_cheetah_fidelity.py` to isolate physics before involving RL.
-- Use the checked-in benchmark/evaluation shell wrappers for campaign or
-  hardware scorecards; inspect their environment variables and output paths
-  before launch.
+- `scripts/play.py` plays a policy. Warp has no viewer; use `mujoco` or `vsim`.
+- `scripts/eval_go2_policy.py` compares Go2 policies, `scripts/eval_policy.py` any other.
+  Both write artifacts. Use the same settings for every policy that you compare.
+- `scripts/pendulum_fidelity.py` and `scripts/mini_cheetah_fidelity.py` compare engines
+  without a policy.
+- A policy from an older run may need that run's configs: `--original_cfg`.
+- Pick the checkpoint by a rule chosen beforehand, not by its score in the comparison.
 
-## Interpret results
+## Bring a Go2 policy to the robot
 
-- Startup reward means may be NaN until episodes complete; distinguish that
-  from tensor/optimizer NaNs.
-- Report per-term reward, survival/episode duration, observation/action
-  statistics, KL/losses, throughput, and task-specific physical metrics.
-- Compare CPU and Warp tightly because they share a MuJoCo model; allow only
-  predeclared coarse bounds for cross-formulation VSim contact behavior.
-- Treat checkpoint selection as part of the experiment. Do not pick a target
-  backend checkpoint after viewing its transfer score unless validation-based
-  selection was declared in advance.
-- Do not claim correctness from a gait video, aggregate reward, or throughput
-  alone. Link claims to tests, saved artifacts, and predicted acceptance
-  criteria. Update `MIGRATION_PLAN.md` when campaign evidence changes.
+1. Compare it on Warp and another engine, with fixed commands from standing to full speed.
+2. `scripts/export_policy.py --task go2trot --load_run RUN` writes one `.onnx` file and
+   checks it against a simulated run.
+3. Walk with it under `go2d` in Unitree's simulator; see `go2_runtime/docs/development.md`.
+4. On the robot, follow the first session in `go2_runtime/docs/go2.md`. Never run `go2d`
+   or `go2ctl` on a robot's interface without being asked.
+
+`go2_runtime/CLAUDE.md` holds the rules for that folder, and
+`go2_runtime/docs/architecture.md` the plan.
