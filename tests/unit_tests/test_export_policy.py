@@ -1,5 +1,6 @@
 """An exported policy file does on the robot what the trained task did."""
 
+import os
 from pathlib import Path
 import shutil
 
@@ -10,13 +11,14 @@ import torch
 
 from gym import GYM_ROOT_DIR
 from gym.envs.go2.go2trot_config import Go2TrotCfg, Go2TrotRunnerCfg
-from gym.utils.helpers import class_to_dict
+from gym.utils.helpers import class_to_dict, select_run
 from gym.utils.policy_file import MOTORS, TOLERANCE, replay_error
 from learning.modules import Actor, Critic
 from scripts import export_policy
 
 NUM_OBS = 48
 NUM_CRITIC_OBS = 52
+CLOCK = "2 * torch.pi * self.dt * self.phase_frequency"
 
 
 @pytest.fixture
@@ -47,6 +49,12 @@ def _export(*flags):
     args = export_policy.get_export_args(["--task", "go2trot", *flags])
     with torch.no_grad():
         return export_policy.export(args)
+
+
+def _edit(path, old, new):
+    source = path.read_text()
+    assert source.count(old) == 1
+    path.write_text(source.replace(old, new))
 
 
 def _metadata(path):
@@ -99,11 +107,7 @@ def test_file_uses_the_go2_motor_order_and_the_trained_gains(run_dir):
 
 
 def test_later_edits_do_not_change_an_older_policy(run_dir):
-    saved_task = run_dir / "files" / "gym" / "envs" / "go2" / "go2trot.py"
-    source = saved_task.read_text()
-    clock = "2 * torch.pi * self.dt * self.phase_frequency"
-    assert source.count(clock) == 1
-    saved_task.write_text(source.replace(clock, "3 * " + clock))
+    _edit(run_dir / "files/gym/envs/go2/go2trot.py", CLOCK, "3 * " + CLOCK)
 
     as_trained = _first_step(_export())["next_phase"].item()
     as_edited = _first_step(_export("--current_code"))["next_phase"].item()
@@ -111,22 +115,46 @@ def test_later_edits_do_not_change_an_older_policy(run_dir):
     assert as_trained == pytest.approx(3 * as_edited)
 
 
+def test_original_cfg_run_keeps_its_own_task_and_the_carried_configs(run_dir):
+    trained = run_dir / "files/gym/envs"
+    carried = run_dir / "files/original_cfg/gym/envs"
+    shutil.copytree(trained, carried)
+    (carried / "base/robot_step.py").unlink()
+    _edit(trained / "go2/go2trot.py", CLOCK, "3 * " + CLOCK)
+    _edit(carried / "go2/go2trot_config.py", "0.5, 1.0, 2.0]", "0.5, 1.0]")
+
+    exported = _export()
+    clock = _first_step(exported)["next_phase"].item()
+    unedited_clock = _first_step(_export("--current_code"))["next_phase"].item()
+
+    assert clock == pytest.approx(3 * unedited_clock)
+    assert float(_metadata(exported)["command_max"].split()[0]) == 1.0
+
+
+def test_export_does_not_make_an_older_run_the_latest(run_dir):
+    newer_run = run_dir.with_name("newer_run")
+    newer_run.mkdir()
+    shutil.copy(run_dir / "model_7.pt", newer_run)
+    os.utime(run_dir / "model_7.pt", (1, 1))
+
+    _export("--load_run", run_dir.name)
+
+    assert select_run(str(run_dir.parent), -1) == str(newer_run)
+
+
 def test_hook_that_was_not_marked_is_noticed(run_dir):
-    saved_task = run_dir / "files" / "gym" / "envs" / "go2" / "go2trot.py"
-    source = saved_task.read_text()
-    assert source.count("    @on_robot\n") == 1
-    saved_task.write_text(source.replace("    @on_robot\n", ""))
+    _edit(run_dir / "files/gym/envs/go2/go2trot.py", "    @on_robot\n", "")
 
     with pytest.raises(ValueError, match="not marked @on_robot"):
         _export()
 
 
 def test_hook_that_reads_commands_too_early_is_refused(run_dir):
-    saved_task = run_dir / "files" / "gym" / "envs" / "go2" / "go2trot.py"
-    source = saved_task.read_text()
-    clock = "self.dt * self.phase_frequency"
-    assert source.count(clock) == 1
-    saved_task.write_text(source.replace(clock, "self.dt * self.commands[:, :1]"))
+    _edit(
+        run_dir / "files/gym/envs/go2/go2trot.py",
+        CLOCK,
+        CLOCK.replace("self.phase_frequency", "self.commands[:, :1]"),
+    )
 
     with pytest.raises(AttributeError, match="no attribute 'commands'"):
         _export()

@@ -22,8 +22,8 @@ from gym import GYM_ROOT_DIR
 from gym.utils.helpers import select_model, select_run, set_seed
 from gym.utils.original_cfg import (
     load_original_cfgs_from_run,
-    original_cfg_source_dir,
     original_task_from_run,
+    trained_source_dir,
 )
 from gym.utils.policy_file import Go2Policy, record_run, write_policy_file
 from gym.utils.task_registry import select_backend, task_registry
@@ -60,8 +60,7 @@ def trained_task(task_name, run_dir, current_code):
         task_class = task_registry.get_task_class(task_name)
         yield task_class, *load_original_cfgs_from_run(task_name, run_dir)
         return
-    saved = original_cfg_source_dir(run_dir) / "base" / "robot_step.py"
-    if not saved.is_file():
+    if not (trained_source_dir(run_dir) / "base" / "robot_step.py").is_file():
         raise SystemExit(
             f"{run_dir.name} was trained before tasks could mark hooks @on_robot. "
             "If the task still behaves as it did then, add --current_code."

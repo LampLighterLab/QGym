@@ -126,6 +126,7 @@ std::string FakeRobot::answerServiceManager(int64_t api, const std::string& para
     for (auto& [name, state] : serviceOn_) {
       if (parameter.find("\"" + name + "\"") != std::string::npos) state = on;
     }
+    if (!on && standsUpWhenSilenced_) joints_ = kStanding;
     return on ? R"({"status":0})" : R"({"status":1})";
   }
   std::string list = "[";

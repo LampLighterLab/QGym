@@ -21,6 +21,10 @@ class OriginalCfgError(RuntimeError):
 _MANIFEST_NAMES = ("config_dict", "runner_config_dict", "task_dict")
 
 
+def trained_source_dir(run_dir: str | Path) -> Path:
+    return Path(run_dir).resolve() / "files" / "gym" / "envs"
+
+
 def original_cfg_source_dir(run_dir: str | Path) -> Path:
     """Return the config snapshot represented by a run.
 
@@ -31,7 +35,7 @@ def original_cfg_source_dir(run_dir: str | Path) -> Path:
     carried_source = run_dir / "files" / "original_cfg" / "gym" / "envs"
     if carried_source.exists():
         return carried_source
-    return run_dir / "files" / "gym" / "envs"
+    return trained_source_dir(run_dir)
 
 
 def _read_saved_manifest(
@@ -290,57 +294,27 @@ def load_original_cfgs(
 
 @contextmanager
 def original_task_from_run(task_name: str, run_dir: str | Path):
-    """Yield (task_class, env_cfg, train_cfg) built only from a run's snapshot.
-
-    Unlike load_original_cfgs_from_run, the task class is also taken from the
-    snapshot, and nothing is looked up in the current gym.envs registry: the
-    task must be declared in the run's own gym/envs/__init__.py. While inside
-    the block, every gym.envs import (including the simulator backend that
-    make-env code imports) resolves to the snapshot, so build the env there.
-    """
-    run_dir = Path(run_dir).resolve()
-    saved_envs_dir = original_cfg_source_dir(run_dir)
+    env_cfg, train_cfg = load_original_cfgs_from_run(task_name, run_dir)
+    saved_envs_dir = trained_source_dir(run_dir)
     manifest_path = saved_envs_dir / "__init__.py"
-    manifest = _read_saved_manifest(manifest_path, _MANIFEST_NAMES + ("class_dict",))
-    (
-        env_cfg_name,
-        env_cfg_location,
-        train_cfg_name,
-        train_cfg_location,
-    ) = _config_declarations(task_name, manifest, manifest_path)
-    class_name = manifest["task_dict"][task_name][0]
+    manifest = _read_saved_manifest(manifest_path, ("task_dict", "class_dict"))
     try:
+        class_name = manifest["task_dict"][task_name][0]
         class_location = manifest["class_dict"][class_name]
     except KeyError as error:
         raise OriginalCfgError(
-            f"Task class {class_name!r} for {task_name!r} is not declared in "
-            f"class_dict of {manifest_path}"
+            f"The class of task {task_name!r} is not declared in {manifest_path}"
         ) from error
+    module_name = _absolute_module_name(class_location, manifest_path)
+    _require_module_file(module_name, saved_envs_dir, manifest_path)
 
-    declared = [
-        (class_name, _absolute_module_name(class_location, manifest_path)),
-        (env_cfg_name, _absolute_module_name(env_cfg_location, manifest_path)),
-        (train_cfg_name, _absolute_module_name(train_cfg_location, manifest_path)),
-    ]
-    for _, module_name in declared:
-        _require_module_file(module_name, saved_envs_dir, manifest_path)
-
+    # Every import of gym.envs comes from the run inside this block, so the
+    # caller has to build the environment there as well.
     with _saved_env_imports(saved_envs_dir):
-        loaded = []
-        for symbol, module_name in declared:
-            try:
-                module = importlib.import_module(module_name)
-            except ImportError as error:
-                raise OriginalCfgError(
-                    f"Could not import {module_name} for task {task_name!r} "
-                    f"from {saved_envs_dir}"
-                ) from error
-            try:
-                loaded.append(getattr(module, symbol))
-            except AttributeError as error:
-                raise OriginalCfgError(
-                    f"{symbol} declared for task {task_name!r} was not found in "
-                    f"{module_name} of {saved_envs_dir}"
-                ) from error
-        task_class, env_cfg_class, train_cfg_class = loaded
-        yield task_class, env_cfg_class(), train_cfg_class()
+        try:
+            task_class = getattr(importlib.import_module(module_name), class_name)
+        except (ImportError, AttributeError) as error:
+            raise OriginalCfgError(
+                f"Could not load {class_name} for task {task_name!r} from {run_dir}"
+            ) from error
+        yield task_class, env_cfg, train_cfg

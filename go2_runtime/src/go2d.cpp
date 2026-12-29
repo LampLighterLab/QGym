@@ -216,15 +216,14 @@ bool stopUnitreeController(MotionSwitcher& switcher) {
 int main(int argc, char** argv) try {
   const Options options = parseOptions(argc, argv);
   const std::unique_ptr<Policy> policy = loadPolicy(options.policyPath);
-  std::signal(SIGINT, requestStop);
-  std::signal(SIGTERM, requestStop);
+  for (const int signal : {SIGINT, SIGTERM, SIGHUP, SIGPIPE}) std::signal(signal, requestStop);
 
   const dds_entity_t network = joinNetwork(options.interface, options.domain);
   Robot robot(network);
+  waitForRobot(robot);
+  ServiceManager(network).silence();  // takes seconds when a service does not answer
   const LowState state = waitForRobot(robot);
   if (!isLyingDown(state)) throw std::runtime_error("lay the robot down first");
-
-  ServiceManager(network).silence();
 
   MotionSwitcher switcher(network);
   MotorLoop motorLoop(robot, state, policy.get());

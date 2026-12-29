@@ -21,6 +21,7 @@ class FakeRobot {
   void pushForward(float amount) { leftStickY_ = amount; }
   void tip(bool over) { tipped_ = over; }
   void freezeState(bool frozen) { frozen_ = frozen; }
+  void standUpWhenSilenced() { standsUpWhenSilenced_ = true; }
 
   bool released() const { return released_; }
   bool motorsCut() const { return motorsCut_; }
@@ -50,6 +51,7 @@ class FakeRobot {
 
   std::atomic<uint16_t> buttons_{0};
   std::atomic<bool> tipped_{false}, frozen_{false}, released_{false}, motorsCut_{false};
+  std::atomic<bool> standsUpWhenSilenced_{false};
   std::atomic<int> badChecksums_{0};
   std::atomic<float> stiffness_{0.0f}, calf_{kFolded[2]}, leftStickY_{0.0f};
   std::atomic<bool> running_{true};

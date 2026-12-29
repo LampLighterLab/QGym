@@ -144,7 +144,7 @@ is a new sensor: that also changes the file's inputs and `src/policy`.
 | policy gives a target that is not a number | damps | `src/controller` |
 | policy file does not reproduce its check run | `go2d` does not start | `src/policy` |
 | no sensor data for 20 ms | damps | `src/go2d.cpp` |
-| `go2d` is stopped normally | damps for two seconds, then exits | `src/go2d.cpp` |
+| `go2d` is stopped, or its SSH connection ends | damps for two seconds, then exits | `src/go2d.cpp` |
 | `go2d` crashes or the Jetson hangs | motors lose power after about 20 ms (reported, not tested) | Unitree |
 | remote is off or out of range | **nothing** | nobody yet, see the plan |
 | motors are hot or the battery is low | **only logged**; Unitree's firmware may react, we do not know | nobody yet, see the plan |

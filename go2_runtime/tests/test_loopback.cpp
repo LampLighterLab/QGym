@@ -24,12 +24,12 @@ bool eventually(const std::function<bool()>& condition, std::chrono::millisecond
   return false;
 }
 
-pid_t startDaemon(const char* path, const char* policy, const std::string& folder) {
+pid_t startDaemon(const char* path, const char* policy, const std::string& folder, int domain) {
   const pid_t pid = fork();
   if (pid == 0) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     std::filesystem::current_path(folder);
-    execl(path, path, "lo", "-p", policy, "-d", std::to_string(kTestDomain).c_str(), nullptr);
+    execl(path, path, "lo", "-p", policy, "-d", std::to_string(domain).c_str(), nullptr);
     _exit(127);
   }
   return pid;
@@ -56,18 +56,28 @@ void checkServiceManager(dds_entity_t network) {
   }
 }
 
-int stopDaemon(pid_t pid) {
-  kill(pid, SIGTERM);
+int exitCode(pid_t pid) {
   int status = 0;
-  waitpid(pid, &status, 0);
+  if (!eventually([&] { return waitpid(pid, &status, WNOHANG) == pid; }, 8s)) return -1;
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+void checkStandingUpDuringStartIsRefused(const char* path, const char* policy,
+                                         const std::string& folder) {
+  constexpr int kDomain = kTestDomain + 1;
+  FakeRobot robot(joinNetwork("lo", kDomain));
+  robot.standUpWhenSilenced();
+  CHECK(exitCode(startDaemon(path, policy, folder, kDomain)) == 1);
+  CHECK(!robot.released());
 }
 }  // namespace
 
 int main(int, char** argv) {
   char folder[] = "/tmp/test_loopback_XXXXXX";
   CHECK(mkdtemp(folder));
-  const pid_t daemon = startDaemon(argv[1], argv[2], folder);
+  checkStandingUpDuringStartIsRefused(argv[1], argv[2], folder);
+
+  const pid_t daemon = startDaemon(argv[1], argv[2], folder, kTestDomain);
   const dds_entity_t network = joinNetwork("lo", kTestDomain);
   FakeRobot robot(network);
   const auto stiff = [&] { return robot.stiffness() > 0.0f; };
@@ -115,7 +125,8 @@ int main(int, char** argv) {
   CHECK(eventually(stiff, 1s));
   CHECK(!robot.motorsCut());
   CHECK(robot.badChecksums() == 0);
-  CHECK(stopDaemon(daemon) == 0);
+  for (const int signal : {SIGHUP, SIGPIPE, SIGINT, SIGTERM}) kill(daemon, signal);
+  CHECK(exitCode(daemon) == 0);
   CHECK(limp());
   checkLog(folder);
   std::filesystem::remove_all(folder);
